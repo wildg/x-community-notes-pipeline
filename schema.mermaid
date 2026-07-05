@@ -1,0 +1,184 @@
+erDiagram
+
+    dim_notes {
+        INT64     note_sk                                      PK
+        INT64     note_id                                      "NK"
+        STRING    author_participant_id                        FK
+        INT64     tweet_id
+        INT64     created_at_millis
+        TIMESTAMP created_at
+        STRING    classification
+        STRING    believable
+        STRING    harmful
+        STRING    validation_difficulty
+        INT64     misleading_other
+        INT64     misleading_factual_error
+        INT64     misleading_manipulated_media
+        INT64     misleading_outdated_information
+        INT64     misleading_missing_important_context
+        INT64     misleading_unverified_claim_as_fact
+        INT64     misleading_satire
+        INT64     not_misleading_other
+        INT64     not_misleading_factually_correct
+        INT64     not_misleading_outdated_but_not_when_written
+        INT64     not_misleading_clearly_satire
+        INT64     not_misleading_personal_opinion
+        INT64     trustworthy_sources
+        STRING    summary
+        INT64     is_media_note
+        INT64     is_collaborative_note
+        STRING    creator_type                                 "AI|Human|Unknown"
+        STRING    row_hash
+        DATE      valid_from
+        DATE      valid_to                                     "NULL = current"
+        BOOL      is_current
+        BOOL      is_deleted
+        DATE      deleted_detected_at
+        TIMESTAMP dw_created_at
+        TIMESTAMP dw_updated_at
+    }
+
+    dim_users {
+        INT64     user_sk                             PK
+        STRING    participant_id                      "NK"
+        STRING    enrollment_state
+        INT64     successful_rating_needed_to_earn_in
+        INT64     timestamp_of_last_state_change
+        TIMESTAMP last_state_changed_at
+        INT64     timestamp_of_last_earn_out
+        TIMESTAMP last_earn_out_at                   "NULL if never earned out"
+        STRING    modeling_population
+        INT64     modeling_group
+        INT64     number_of_times_earned_out
+        STRING    row_hash
+        DATE      valid_from
+        DATE      valid_to                            "NULL = current"
+        BOOL      is_current
+        BOOL      is_deleted
+        DATE      deleted_detected_at
+        TIMESTAMP dw_created_at
+        TIMESTAMP dw_updated_at
+    }
+
+    fact_ratings {
+        INT64     rating_sk              PK
+        INT64     note_id               FK
+        INT64     note_sk               FK
+        STRING    rater_participant_id  FK
+        INT64     rater_user_sk         FK
+        DATE      rating_date_id        FK
+        INT64     created_at_millis
+        TIMESTAMP created_at
+        INT64     version
+        INT64     agree
+        INT64     disagree
+        INT64     helpful
+        INT64     not_helpful
+        STRING    helpfulness_level
+        INT64     helpful_other
+        INT64     helpful_informative
+        INT64     helpful_clear
+        INT64     helpful_empathetic
+        INT64     helpful_good_sources
+        INT64     helpful_unique_context
+        INT64     helpful_addresses_claim
+        INT64     helpful_important_context
+        INT64     helpful_unbiased_language
+        INT64     not_helpful_other
+        INT64     not_helpful_incorrect
+        INT64     not_helpful_sources_missing_or_unreliable
+        INT64     not_helpful_opinion_speculation_or_bias
+        INT64     not_helpful_missing_key_points
+        INT64     not_helpful_outdated
+        INT64     not_helpful_hard_to_understand
+        INT64     not_helpful_argumentative_or_biased
+        INT64     not_helpful_off_topic
+        INT64     not_helpful_spam_harassment_or_abuse
+        INT64     not_helpful_irrelevant_sources
+        INT64     not_helpful_opinion_speculation
+        INT64     not_helpful_note_not_needed
+        INT64     rated_on_tweet_id
+        STRING    rating_source_bucketed
+        STRING    suggestion
+        INT64     suggestion_id
+        TIMESTAMP dw_created_at
+    }
+
+    fact_note_status_snapshots {
+        INT64     status_snapshot_sk                                   PK
+        INT64     note_id                                              FK
+        INT64     note_sk                                              FK
+        STRING    note_author_participant_id                           FK
+        INT64     author_user_sk                                       FK
+        DATE      snapshot_date_id                                     FK
+        INT64     note_created_at_millis
+        TIMESTAMP note_created_at
+        INT64     timestamp_millis_of_first_non_nmr_status
+        TIMESTAMP first_non_nmr_status_at
+        STRING    first_non_nmr_status
+        INT64     timestamp_millis_of_current_status
+        TIMESTAMP current_status_changed_at
+        STRING    current_status
+        INT64     timestamp_millis_of_latest_non_nmr_status
+        TIMESTAMP latest_non_nmr_status_at
+        STRING    most_recent_non_nmr_status
+        INT64     timestamp_millis_of_status_lock
+        TIMESTAMP status_locked_at
+        STRING    locked_status
+        INT64     timestamp_millis_of_retro_lock
+        TIMESTAMP retro_locked_at
+        STRING    current_core_status
+        STRING    current_expansion_status
+        STRING    current_group_status
+        STRING    current_decided_by
+        INT64     current_modeling_group
+        INT64     timestamp_millis_of_most_recent_status_change
+        TIMESTAMP most_recent_status_changed_at
+        INT64     timestamp_millis_of_nmr_due_to_min_stable_crh_time
+        STRING    current_multi_group_status
+        INT64     current_modeling_multi_group
+        INT64     timestamp_minute_of_final_scoring_output            "NK with note_id"
+        INT64     timestamp_millis_of_first_nmr_due_to_min_stable_crh_time
+        TIMESTAMP dw_created_at
+    }
+
+    fact_note_requests {
+        INT64     tweet_id                              PK
+        INT64     note_request_feed_eligible_at_millis
+        TIMESTAMP note_request_feed_eligible_at
+        INT64     api_small_feed_eligible_at_millis
+        TIMESTAMP api_small_feed_eligible_at
+        INT64     api_large_feed_eligible_at_millis
+        TIMESTAMP api_large_feed_eligible_at
+        INT64     api_xl_feed_eligible_at_millis
+        TIMESTAMP api_xl_feed_eligible_at
+        STRING    source_links                          "JSON array"
+        STRING    suggestions                           "JSON array"
+        TIMESTAMP dw_created_at
+        TIMESTAMP dw_updated_at
+    }
+
+    pipeline_log {
+        INT64     run_id
+        DATE      run_date             PK
+        STRING    gcs_prefix
+        DATE      data_date
+        STRING    status               "SUCCESS|FAILED|PARTIAL"
+        INT64     notes_rows
+        INT64     ratings_rows
+        INT64     status_history_rows
+        INT64     users_rows
+        INT64     requests_rows
+        STRING    error_message
+        TIMESTAMP started_at
+        TIMESTAMP completed_at
+    }
+
+    %% Relationships
+    dim_notes          ||--o{ fact_ratings                 : "note_id / note_sk"
+    dim_users          ||--o{ fact_ratings                 : "rater_participant_id / rater_user_sk"
+
+    dim_notes          ||--o{ fact_note_status_snapshots   : "note_id / note_sk"
+    dim_users          ||--o{ fact_note_status_snapshots   : "note_author_participant_id / author_user_sk"
+
+    dim_users          ||--o{ dim_notes                    : "author_participant_id"
