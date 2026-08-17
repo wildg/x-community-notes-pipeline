@@ -224,3 +224,9 @@ __marimo__/
 
 # General
 .ds_store
+
+# Temp folder
+tmp
+
+# Business folders
+deliverables

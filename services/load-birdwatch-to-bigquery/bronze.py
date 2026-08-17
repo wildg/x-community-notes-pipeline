@@ -8,6 +8,8 @@ from datetime import date
 
 from google.cloud import bigquery, storage
 
+from ingest import EXPECTED_HEADERS
+
 PROJECT = "birdwatch2025"
 BRONZE = f"{PROJECT}.bronze"
 BUCKET_NAME = "birdwatch_raw_data"
@@ -21,52 +23,7 @@ CATEGORY_TO_TABLE = {
     "noteStatusHistory": f"{BRONZE}.note_status_history",
     "userEnrollment":    f"{BRONZE}.user_enrollment",
     "batSignals":        f"{BRONZE}.note_requests",
-}
-
-# Source column names per category (must match EXPECTED_HEADERS in ingest.py)
-CATEGORY_SOURCE_COLS: dict[str, list[str]] = {
-    "notes": [
-        "noteId", "noteAuthorParticipantId", "createdAtMillis", "tweetId", "classification",
-        "believable", "harmful", "validationDifficulty", "misleadingOther", "misleadingFactualError",
-        "misleadingManipulatedMedia", "misleadingOutdatedInformation", "misleadingMissingImportantContext",
-        "misleadingUnverifiedClaimAsFact", "misleadingSatire", "notMisleadingOther",
-        "notMisleadingFactuallyCorrect", "notMisleadingOutdatedButNotWhenWritten",
-        "notMisleadingClearlySatire", "notMisleadingPersonalOpinion", "trustworthySources",
-        "summary", "isMediaNote", "isCollaborativeNote",
-    ],
-    "ratings": [
-        "noteId", "raterParticipantId", "createdAtMillis", "version", "agree", "disagree",
-        "helpful", "notHelpful", "helpfulnessLevel", "helpfulOther", "helpfulInformative",
-        "helpfulClear", "helpfulEmpathetic", "helpfulGoodSources", "helpfulUniqueContext",
-        "helpfulAddressesClaim", "helpfulImportantContext", "helpfulUnbiasedLanguage",
-        "notHelpfulOther", "notHelpfulIncorrect", "notHelpfulSourcesMissingOrUnreliable",
-        "notHelpfulOpinionSpeculationOrBias", "notHelpfulMissingKeyPoints", "notHelpfulOutdated",
-        "notHelpfulHardToUnderstand", "notHelpfulArgumentativeOrBiased", "notHelpfulOffTopic",
-        "notHelpfulSpamHarassmentOrAbuse", "notHelpfulIrrelevantSources",
-        "notHelpfulOpinionSpeculation", "notHelpfulNoteNotNeeded", "ratedOnTweetId",
-        "ratingSourceBucketed", "suggestion", "suggestionId",
-    ],
-    "noteStatusHistory": [
-        "noteId", "noteAuthorParticipantId", "createdAtMillis",
-        "timestampMillisOfFirstNonNMRStatus", "firstNonNMRStatus",
-        "timestampMillisOfCurrentStatus", "currentStatus",
-        "timestampMillisOfLatestNonNMRStatus", "mostRecentNonNMRStatus",
-        "timestampMillisOfStatusLock", "lockedStatus", "timestampMillisOfRetroLock",
-        "currentCoreStatus", "currentExpansionStatus", "currentGroupStatus",
-        "currentDecidedBy", "currentModelingGroup", "timestampMillisOfMostRecentStatusChange",
-        "timestampMillisOfNmrDueToMinStableCrhTime", "currentMultiGroupStatus",
-        "currentModelingMultiGroup", "timestampMinuteOfFinalScoringOutput",
-        "timestampMillisOfFirstNmrDueToMinStableCrhTime",
-    ],
-    "userEnrollment": [
-        "participantId", "enrollmentState", "successfulRatingNeededToEarnIn",
-        "timestampOfLastStateChange", "timestampOfLastEarnOut", "modelingPopulation",
-        "modelingGroup", "numberOfTimesEarnedOut",
-    ],
-    "batSignals": [
-        "tweetId", "noteRequestFeedEligibleAtMillis", "apiSmallFeedEligibleAtMillis",
-        "apiLargeFeedEligibleAtMillis", "apiXlFeedEligibleAtMillis", "sourceLinks", "suggestions",
-    ],
+    "batSignals_legacy": f"{BRONZE}.note_requests_legacy",
 }
 
 
@@ -75,17 +32,21 @@ def load_shard_to_bronze(
     gcs_uri: str,
     temp_blob_name: str,
     data_date: date,
+    columns: list[str] | None = None,
 ) -> int:
     """Load a prepared GZIP TSV from GCS into the Bronze table via a native BQ load job.
 
     BigQuery parses and loads the file server-side — no pandas required.
+    `columns` is the file's actual column list (older snapshots may carry a
+    known subset of the current header — BigQuery appends by name and fills the
+    absent destination columns with NULL). Defaults to the full current header.
     Deletes the temp GCS file after the load job completes.
     Returns the number of rows loaded.
     """
     table_id = CATEGORY_TO_TABLE[category]
 
     schema = (
-        [bigquery.SchemaField(c, "STRING") for c in CATEGORY_SOURCE_COLS[category]]
+        [bigquery.SchemaField(c, "STRING") for c in (columns or EXPECTED_HEADERS[category])]
         + [
             bigquery.SchemaField("_gcs_prefix",      "STRING"),
             bigquery.SchemaField("_data_date",        "DATE"),
@@ -97,6 +58,9 @@ def load_shard_to_bronze(
     job_config = bigquery.LoadJobConfig(
         source_format=bigquery.SourceFormat.CSV,
         field_delimiter="\t",
+        # The source is raw unquoted TSV. Without this, BigQuery treats '"' as a
+        # quote character and misparses any field that begins with a double quote.
+        quote_character="",
         skip_leading_rows=1,
         write_disposition="WRITE_APPEND",
         schema=schema,
@@ -107,7 +71,8 @@ def load_shard_to_bronze(
     job = BQ_CLIENT.load_table_from_uri(gcs_uri, table_id, job_config=job_config)
     job.result()
 
-    # Clean up temp file
+    # Clean up temp file (failed loads leave the file for debugging; a GCS
+    # lifecycle rule on _temp/ removes leftovers after 1 day — see infra/)
     GCS_CLIENT.bucket(BUCKET_NAME).blob(temp_blob_name).delete()
 
     rows = job.output_rows

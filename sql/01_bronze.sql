@@ -146,3 +146,19 @@ CREATE TABLE IF NOT EXISTS `birdwatch2025.bronze.note_requests` (
 )
 PARTITION BY _data_date
 CLUSTER BY tweetId;
+
+-- Legacy batSignals format (data dates <= 2026-01-06): one row per user note
+-- request. Incompatible grain with bronze.note_requests (per-tweet), so it is
+-- preserved here raw and never feeds Silver/Gold.
+CREATE TABLE IF NOT EXISTS `birdwatch2025.bronze.note_requests_legacy` (
+    userId                                  STRING,
+    tweetId                                 STRING,
+    createdAtMillis                         STRING,
+    sourceLink                              STRING,
+    _gcs_prefix                             STRING,
+    _data_date                              DATE,
+    _load_timestamp                         TIMESTAMP,
+    _source_filename                        STRING
+)
+PARTITION BY _data_date
+CLUSTER BY tweetId;

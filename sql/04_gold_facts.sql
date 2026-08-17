@@ -8,7 +8,7 @@
 -- Grain: one row per (note_id, rater_participant_id)
 -- Append-only — ratings are immutable once submitted
 CREATE OR REPLACE TABLE `birdwatch2025.gold.fact_ratings` (
-    rating_sk                                       INT64,          -- ETL-managed surrogate
+    rating_sk                                       INT64,          -- FARM_FINGERPRINT(note_id || '|' || rater_participant_id)
     -- Dimension foreign keys
     note_id                                         INT64       NOT NULL,
     note_sk                                         INT64,          -- FK → dim_notes.note_sk (current at load time)
@@ -59,7 +59,7 @@ CLUSTER BY note_id, rater_participant_id;
 -- Grain: one row per (note_id, timestamp_minute_of_final_scoring_output)
 -- Append-only — each scoring run is a unique immutable snapshot
 CREATE OR REPLACE TABLE `birdwatch2025.gold.fact_note_status_snapshots` (
-    status_snapshot_sk                                      INT64,
+    status_snapshot_sk                                      INT64,  -- FARM_FINGERPRINT(note_id || '|' || timestamp_minute_of_final_scoring_output)
     -- Dimension foreign keys
     note_id                                                 INT64       NOT NULL,
     note_sk                                                 INT64,

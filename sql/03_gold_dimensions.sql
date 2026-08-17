@@ -1,16 +1,19 @@
 -- Gold layer: BI-ready SCD Type 2 dimension tables
--- Fed from Silver views via daily MERGE in load_facts.py / scd2.py
+-- Fed from silver.wrk_* materialized snapshots via daily transactional script in scd2.py
 -- Primary/Foreign keys are informational only (NOT ENFORCED in BigQuery)
--- Surrogate keys (_sk) are ETL-managed INT64 sequences
+-- Surrogate keys (_sk) are FARM_FINGERPRINT(natural key || '|' || valid_from):
+--   deterministic, collision-free under concurrency, NOT sequential
+-- SCD2 interval semantics are HALF-OPEN: a version is active for
+--   valid_from <= d < valid_to; valid_to IS NULL means current
 --
 -- Run: bq mk --dataset birdwatch2025:gold
 
 -- Notes dimension — SCD Type 2
 -- Natural key: note_id
 -- SCD2 triggers: classification, summary, all misleading/notMisleading flags, trustworthySources, isMediaNote, isCollaborativeNote, creator_type
--- creator_type sourced from silver.user_enrollment at load time
+-- creator_type sourced from silver.wrk_user_enrollment at load time
 CREATE OR REPLACE TABLE `birdwatch2025.gold.dim_notes` (
-    -- Surrogate key (ETL-managed: MAX(note_sk) + 1 per INSERT batch)
+    -- Surrogate key (FARM_FINGERPRINT(note_id || '|' || valid_from))
     note_sk                                         INT64       NOT NULL,
     -- Natural key
     note_id                                         INT64       NOT NULL,
@@ -41,11 +44,11 @@ CREATE OR REPLACE TABLE `birdwatch2025.gold.dim_notes` (
     is_collaborative_note                           INT64,
     -- Derived at load time from silver.user_enrollment.creator_type
     creator_type                                    STRING,     -- 'AI' | 'Human' | 'Unknown'
-    -- Row hash over all tracked attribute columns (used for change detection)
+    -- Row hash: MD5(TO_JSON_STRING(STRUCT(tracked cols))) — change detection
     row_hash                                        STRING,
-    -- SCD Type 2 tracking
+    -- SCD Type 2 tracking (half-open: active for valid_from <= d < valid_to)
     valid_from                                      DATE        NOT NULL,
-    valid_to                                        DATE,       -- NULL = current record
+    valid_to                                        DATE,       -- EXCLUSIVE; NULL = current record
     is_current                                      BOOL        NOT NULL,
     is_deleted                                      BOOL        NOT NULL,
     deleted_detected_at                             DATE,
@@ -72,9 +75,9 @@ CREATE OR REPLACE TABLE `birdwatch2025.gold.dim_users` (
     modeling_group                                  INT64,
     number_of_times_earned_out                      INT64,
     row_hash                                        STRING,
-    -- SCD Type 2 tracking
+    -- SCD Type 2 tracking (half-open: active for valid_from <= d < valid_to)
     valid_from                                      DATE        NOT NULL,
-    valid_to                                        DATE,
+    valid_to                                        DATE,       -- EXCLUSIVE; NULL = current record
     is_current                                      BOOL        NOT NULL,
     is_deleted                                      BOOL        NOT NULL,
     deleted_detected_at                             DATE,
@@ -84,13 +87,13 @@ CREATE OR REPLACE TABLE `birdwatch2025.gold.dim_users` (
 PARTITION BY valid_from
 CLUSTER BY participant_id, is_current;
 
--- Pipeline run log
+-- Pipeline run log — written via INSERT DML (not streaming) in main.py
 CREATE OR REPLACE TABLE `birdwatch2025.gold.pipeline_log` (
-    run_id              INT64,
+    run_id              STRING,         -- uuid4 hex, generated per run in main.py
     run_date            DATE        NOT NULL,
     gcs_prefix          STRING,
     data_date           DATE,
-    status              STRING,         -- 'SUCCESS' | 'FAILED' | 'PARTIAL'
+    status              STRING,         -- 'SUCCESS' | 'SUCCESS_BRONZE' | 'FAILED'
     notes_rows          INT64,
     ratings_rows        INT64,
     status_history_rows INT64,

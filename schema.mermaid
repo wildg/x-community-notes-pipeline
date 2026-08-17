@@ -1,7 +1,11 @@
 erDiagram
 
+    %% Gold layer star schema (birdwatch2025.gold)
+    %% SCD2 dims: half-open intervals — active for valid_from <= d < valid_to; valid_to NULL = current
+    %% Surrogate keys are FARM_FINGERPRINT (deterministic, non-sequential), not sequences
+
     dim_notes {
-        INT64     note_sk                                      PK
+        INT64     note_sk                                      PK "FARM_FINGERPRINT(note_id | valid_from)"
         INT64     note_id                                      "NK"
         STRING    author_participant_id                        FK
         INT64     tweet_id
@@ -28,9 +32,9 @@ erDiagram
         INT64     is_media_note
         INT64     is_collaborative_note
         STRING    creator_type                                 "AI|Human|Unknown"
-        STRING    row_hash
+        STRING    row_hash                                     "MD5(TO_JSON_STRING(STRUCT(tracked cols)))"
         DATE      valid_from
-        DATE      valid_to                                     "NULL = current"
+        DATE      valid_to                                     "EXCLUSIVE - NULL = current"
         BOOL      is_current
         BOOL      is_deleted
         DATE      deleted_detected_at
@@ -39,7 +43,7 @@ erDiagram
     }
 
     dim_users {
-        INT64     user_sk                             PK
+        INT64     user_sk                             PK "FARM_FINGERPRINT(participant_id | valid_from)"
         STRING    participant_id                      "NK"
         STRING    enrollment_state
         INT64     successful_rating_needed_to_earn_in
@@ -50,9 +54,9 @@ erDiagram
         STRING    modeling_population
         INT64     modeling_group
         INT64     number_of_times_earned_out
-        STRING    row_hash
+        STRING    row_hash                            "MD5(TO_JSON_STRING(STRUCT(tracked cols)))"
         DATE      valid_from
-        DATE      valid_to                            "NULL = current"
+        DATE      valid_to                            "EXCLUSIVE - NULL = current"
         BOOL      is_current
         BOOL      is_deleted
         DATE      deleted_detected_at
@@ -61,12 +65,12 @@ erDiagram
     }
 
     fact_ratings {
-        INT64     rating_sk              PK
+        INT64     rating_sk              PK "FARM_FINGERPRINT(note_id | rater_participant_id)"
         INT64     note_id               FK
         INT64     note_sk               FK
         STRING    rater_participant_id  FK
         INT64     rater_user_sk         FK
-        DATE      rating_date_id        FK
+        DATE      rating_date_id        FK "partition key"
         INT64     created_at_millis
         TIMESTAMP created_at
         INT64     version
@@ -105,12 +109,12 @@ erDiagram
     }
 
     fact_note_status_snapshots {
-        INT64     status_snapshot_sk                                   PK
+        INT64     status_snapshot_sk                                   PK "FARM_FINGERPRINT(note_id | scoring minute)"
         INT64     note_id                                              FK
         INT64     note_sk                                              FK
         STRING    note_author_participant_id                           FK
         INT64     author_user_sk                                       FK
-        DATE      snapshot_date_id                                     FK
+        DATE      snapshot_date_id                                     FK "partition key"
         INT64     note_created_at_millis
         TIMESTAMP note_created_at
         INT64     timestamp_millis_of_first_non_nmr_status
@@ -143,7 +147,7 @@ erDiagram
     }
 
     fact_note_requests {
-        INT64     tweet_id                              PK
+        INT64     tweet_id                              PK "NK - upserted via MERGE"
         INT64     note_request_feed_eligible_at_millis
         TIMESTAMP note_request_feed_eligible_at
         INT64     api_small_feed_eligible_at_millis
@@ -159,11 +163,11 @@ erDiagram
     }
 
     pipeline_log {
-        INT64     run_id
-        DATE      run_date             PK
+        STRING    run_id               "uuid4 hex, generated per run"
+        DATE      run_date             "partition key"
         STRING    gcs_prefix
         DATE      data_date
-        STRING    status               "SUCCESS|FAILED|PARTIAL"
+        STRING    status               "SUCCESS|SUCCESS_BRONZE|FAILED"
         INT64     notes_rows
         INT64     ratings_rows
         INT64     status_history_rows
@@ -182,3 +186,4 @@ erDiagram
     dim_users          ||--o{ fact_note_status_snapshots   : "note_author_participant_id / author_user_sk"
 
     dim_users          ||--o{ dim_notes                    : "author_participant_id"
+    dim_notes          }o--|| fact_note_requests           : "tweet_id (attribute join)"

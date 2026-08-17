@@ -1,16 +1,26 @@
-"""Load Gold fact tables from Silver views.
+"""Load Gold fact tables from the per-run silver.wrk_* materialized tables.
 
-- fact_ratings: INSERT new rows only (dedup on note_id, rater_participant_id)
-- fact_note_status_snapshots: INSERT new scoring runs only (dedup on note_id, timestamp_minute_of_final_scoring_output)
+- fact_ratings: INSERT new rows only (dedup on note_id, rater_participant_id).
+  The source is watermark-filtered: ratings are immutable and the source file is
+  cumulative, so only rows created since (last loaded created_at - 7 days) are
+  offered to the anti-join. The 7-day overlap absorbs late-arriving rows; the
+  anti-join still guarantees exactness inside the window.
+- fact_note_status_snapshots: INSERT new scoring runs only
+  (dedup on note_id, timestamp_minute_of_final_scoring_output)
 - fact_note_requests: MERGE (upsert) on tweet_id
+
+Surrogate keys are FARM_FINGERPRINT over the natural dedup key: deterministic,
+safe under concurrency, and no full-table MAX() scan per load.
 """
 
-from datetime import date
+from datetime import date, timedelta, timezone
 
 from google.cloud import bigquery
 
 PROJECT = "birdwatch2025"
 BQ_CLIENT = bigquery.Client()
+
+_RATINGS_OVERLAP_DAYS = 7
 
 
 def _run_query(sql: str, description: str) -> None:
@@ -19,12 +29,24 @@ def _run_query(sql: str, description: str) -> None:
     print(f"  ✓ {description}")
 
 
+def _ratings_watermark_filter() -> str:
+    """Return a WHERE-clause fragment limiting source ratings to the incremental window."""
+    row = next(iter(BQ_CLIENT.query(
+        f"SELECT MAX(created_at) AS wm FROM `{PROJECT}.gold.fact_ratings`"
+    ).result()))
+    if row.wm is None:
+        return ""  # first load: take everything
+    window_start = (row.wm - timedelta(days=_RATINGS_OVERLAP_DAYS)).astimezone(timezone.utc)
+    return f"AND s.created_at >= TIMESTAMP '{window_start:%Y-%m-%d %H:%M:%S}+00'"
+
+
 def load_fact_ratings(reference_date: date) -> None:
-    """Insert new ratings from silver.ratings into gold.fact_ratings.
+    """Insert new ratings from silver.wrk_ratings into gold.fact_ratings.
 
     Skips rows where (note_id, rater_participant_id) already exists in gold.
     Joins dim_notes and dim_users to populate surrogate keys.
     """
+    watermark_filter = _ratings_watermark_filter()
     sql = f"""
     INSERT INTO `{PROJECT}.gold.fact_ratings` (
         rating_sk, note_id, note_sk, rater_participant_id, rater_user_sk, rating_date_id,
@@ -40,8 +62,7 @@ def load_fact_ratings(reference_date: date) -> None:
         rated_on_tweet_id, rating_source_bucketed, suggestion, suggestion_id, dw_created_at
     )
     SELECT
-        (SELECT IFNULL(MAX(rating_sk), 0) FROM `{PROJECT}.gold.fact_ratings`)
-            + ROW_NUMBER() OVER (ORDER BY s.note_id, s.rater_participant_id) AS rating_sk,
+        FARM_FINGERPRINT(CONCAT(CAST(s.note_id AS STRING), '|', s.rater_participant_id)) AS rating_sk,
         s.note_id,
         d.note_sk,
         s.rater_participant_id,
@@ -60,7 +81,7 @@ def load_fact_ratings(reference_date: date) -> None:
         s.not_helpful_opinion_speculation, s.not_helpful_note_not_needed,
         s.rated_on_tweet_id, s.rating_source_bucketed, s.suggestion, s.suggestion_id,
         CURRENT_TIMESTAMP()
-    FROM `{PROJECT}.silver.ratings` s
+    FROM `{PROJECT}.silver.wrk_ratings` s
     LEFT JOIN `{PROJECT}.gold.fact_ratings` existing
         ON s.note_id = existing.note_id
        AND s.rater_participant_id = existing.rater_participant_id
@@ -68,13 +89,15 @@ def load_fact_ratings(reference_date: date) -> None:
         ON s.note_id = d.note_id AND d.is_current = TRUE
     LEFT JOIN `{PROJECT}.gold.dim_users` u
         ON s.rater_participant_id = u.participant_id AND u.is_current = TRUE
-    WHERE existing.note_id IS NULL;
+    WHERE existing.note_id IS NULL
+      {watermark_filter};
     """
-    _run_query(sql, "fact_ratings: INSERT new rows")
+    _run_query(sql, "fact_ratings: INSERT new rows"
+                    + (" (watermark-filtered)" if watermark_filter else " (initial full load)"))
 
 
 def load_fact_note_status_snapshots(reference_date: date) -> None:
-    """Insert new scoring snapshots from silver.note_status_history.
+    """Insert new scoring snapshots from silver.wrk_note_status_history.
 
     Dedup key: (note_id, timestamp_minute_of_final_scoring_output).
     """
@@ -97,8 +120,10 @@ def load_fact_note_status_snapshots(reference_date: date) -> None:
         dw_created_at
     )
     SELECT
-        (SELECT IFNULL(MAX(status_snapshot_sk), 0) FROM `{PROJECT}.gold.fact_note_status_snapshots`)
-            + ROW_NUMBER() OVER (ORDER BY s.note_id) AS status_snapshot_sk,
+        FARM_FINGERPRINT(CONCAT(
+            CAST(s.note_id AS STRING), '|',
+            IFNULL(CAST(s.timestamp_minute_of_final_scoring_output AS STRING), '')
+        )) AS status_snapshot_sk,
         s.note_id,
         d.note_sk,
         s.note_author_participant_id,
@@ -119,7 +144,7 @@ def load_fact_note_status_snapshots(reference_date: date) -> None:
         s.timestamp_minute_of_final_scoring_output,
         s.timestamp_millis_of_first_nmr_due_to_min_stable_crh_time,
         CURRENT_TIMESTAMP()
-    FROM `{PROJECT}.silver.note_status_history` s
+    FROM `{PROJECT}.silver.wrk_note_status_history` s
     LEFT JOIN `{PROJECT}.gold.fact_note_status_snapshots` existing
         ON s.note_id = existing.note_id
        AND s.timestamp_minute_of_final_scoring_output = existing.timestamp_minute_of_final_scoring_output
@@ -133,10 +158,10 @@ def load_fact_note_status_snapshots(reference_date: date) -> None:
 
 
 def load_fact_note_requests() -> None:
-    """Upsert note requests from silver.note_requests into gold.fact_note_requests via MERGE."""
+    """Upsert note requests from silver.wrk_note_requests into gold.fact_note_requests via MERGE."""
     sql = f"""
     MERGE `{PROJECT}.gold.fact_note_requests` AS target
-    USING `{PROJECT}.silver.note_requests` AS source
+    USING `{PROJECT}.silver.wrk_note_requests` AS source
     ON target.tweet_id = source.tweet_id
 
     WHEN MATCHED THEN UPDATE SET

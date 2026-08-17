@@ -1,8 +1,8 @@
 # X Community Notes Pipeline
 
-An academic research data warehouse for [X (Twitter) Community Notes](https://communitynotes.x.com/) data. Pulls daily public snapshots from X's API, stages them in Google Cloud Storage, and loads them into a BigQuery medallion data warehouse (Bronze → Silver → Gold) with SCD Type 2 history for notes and contributors.
+An academic research data warehouse for [X (Twitter) Community Notes](https://communitynotes.x.com/) data. Pulls daily public snapshots from X, stages them in Google Cloud Storage, and loads them into a BigQuery medallion warehouse (Bronze → Silver → Gold) with SCD Type 2 history for notes and contributors.
 
-**GCP Project:** `birdwatch2025` | **Region:** `us-central1`
+**GCP Project:** `birdwatch2025` | **Functions/BigQuery region:** `us-central1` | **GCS bucket region:** `northamerica-northeast1`
 
 ---
 
@@ -10,109 +10,66 @@ An academic research data warehouse for [X (Twitter) Community Notes](https://co
 
 - [Architecture](#architecture)
 - [Data Sources](#data-sources)
-- [Database Schema (ERD)](#database-schema-erd)
 - [Medallion Layers](#medallion-layers)
+- [SCD Type 2 — How History Works](#scd-type-2--how-history-works)
+- [Reliability Design](#reliability-design)
 - [Services](#services)
 - [Running the Pipeline](#running-the-pipeline)
-- [Roadmap: Historical Backfill](#roadmap-historical-backfill)
+- [Querying: Worked Examples](#querying-worked-examples)
+- [Historical Backfill](#historical-backfill)
 
 ---
 
 ## Architecture
 
 ```
-X Community Notes API (public)
+X Community Notes public data (ton.twimg.com)
         │
         ▼
-Cloud Scheduler (8 AM ET daily)
+Cloud Scheduler: birdwatch-daily-download (8 AM ET)
         │
         ▼
-Cloud Function: download-birdwatch-daily
-        │  Streams ZIPs directly to GCS
+Cloud Function: download-birdwatch-daily          ── streams ZIPs to GCS
+        │
         ▼
 GCS: gs://birdwatch_raw_data/
-        │  {MMDD_download}-{MMDD_data}-{type}-{shard}.zip
+        │  {MMDD_download}-{MMDD_data}-{type}-{shard:05d}.zip
+        ▼
+Cloud Scheduler: birdwatch-daily-load (2 PM ET)
+        │
         ▼
 Cloud Function: load-birdwatch-to-bigquery
         │
-        ├── BRONZE  birdwatch2025.bronze.*   (raw, append-only, partitioned by date)
-        ├── SILVER  birdwatch2025.silver.*   (BigQuery views — cleaned, deduped, typed)
-        └── GOLD    birdwatch2025.gold.*     (SCD2 dims + facts + BI views)
-                │
-                ▼
-        Looker Studio Dashboard
+        │ 1. Resolve GCS prefix
+        │ 2. Freshness guard (refuse to re-load an old data date)
+        │ 3. BRONZE   append raw shards (idempotent — loaded shards skipped)
+        │ 4. SILVER   materialize silver.wrk_* for this exact data date
+        │ 5. GOLD     SCD2 dims (single transaction each) + 3 fact loads
+        │ 6. LOG      one row in gold.pipeline_log (INSERT DML)
+        ▼
+BigQuery: birdwatch2025.{bronze, silver, gold}
+        │
+        ▼
+Power BI semantic model (connects to gold.* tables and v_* views)
 ```
 
 ---
 
 ## Data Sources
 
-X publishes five TSV datasets daily at `https://ton.twimg.com/birdwatch-public-data/{YYYY}/{MM}/{DD}/`.
+X publishes five TSV datasets daily at `https://ton.twimg.com/birdwatch-public-data/{YYYY}/{MM}/{DD}/`. Every file is a **cumulative full snapshot** (all history to date), not a daily delta — which is why the warehouse diffs consecutive snapshots to build history.
 
-| File pattern | Rows represent | Shards |
-|---|---|---|
-| `notes-{N}.zip` | Individual community notes written on tweets | ~3 |
-| `ratings-{N}.zip` | Ratings submitted by contributors on notes | ~7 |
-| `noteStatusHistory-{N}.zip` | Scoring algorithm output snapshots per note | 1 |
-| `userEnrollment-{N}.zip` | Contributor enrollment and scoring group state | 1 |
-| `batSignals-{N}.zip` | Note requests (tweets flagged for note creation) | 1 |
+| File pattern | Rows represent | Shards/day | Bronze table |
+|---|---|---|---|
+| `notes-{N}.zip` | Community notes written on tweets | ~3 | `bronze.notes` |
+| `ratings-{N}.zip` | Contributor ratings on notes | ~8 (up to 20 in older snapshots) | `bronze.ratings` |
+| `noteStatusHistory-{N}.zip` | Scoring algorithm output per note | 1 | `bronze.note_status_history` |
+| `userEnrollment-{N}.zip` | Contributor enrollment state | 1 | `bronze.user_enrollment` |
+| `batSignals-{N}.zip` | Note requests (tweets flagged for notes) | 1 | `bronze.note_requests` |
 
-**File naming convention:** `{MMDD_download}-{MMDD_data}-{type}-{shard:05d}.zip`
-- Example: `0625-0622-ratings-00003.zip` = downloaded June 25, data dated June 22
-- The data date is always the download date minus 3 days
+**Blob naming:** `{MMDD_download}-{MMDD_data}-{type}-{shard:05d}.zip`, e.g. `0703-0630-ratings-00003.zip` = downloaded July 3, data dated June 30. The data date is always the download date minus 3 days. The loader also understands a year-qualified `YYYYMMDD-YYYYMMDD-` form and compares prefixes as real dates, so "latest prefix" resolution is correct across year boundaries.
 
----
-
-## Database Schema (ERD)
-
-```
-gold.dim_date (static calendar)
-        │
-        │  rating_date_id
-        ▼
-gold.dim_users (SCD2) ──────────────────────────── gold.dim_notes (SCD2)
-  user_sk (PK)                                        note_sk (PK)
-  participant_id (NK)                                 note_id (NK)
-  enrollment_state                                    author_participant_id → dim_users
-  modeling_population                                 tweet_id
-  modeling_group                                      classification
-  number_of_times_earned_out                          summary
-  valid_from / valid_to                               misleading_* flags (×7)
-  is_current / is_deleted                             not_misleading_* flags (×5)
-        │                                             trustworthy_sources
-        │  rater_user_sk                              creator_type  ('AI'|'Human'|'Unknown')
-        ▼                                             valid_from / valid_to
-gold.fact_ratings ──────────────────────────────────►is_current / is_deleted
-  rating_sk (PK)
-  note_id → dim_notes
-  rater_participant_id → dim_users
-  rating_date_id → dim_date
-  agree / disagree / helpful / not_helpful
-  helpfulness_level
-  helpful_* flags (×9)
-  not_helpful_* flags (×11)
-
-gold.fact_note_status_snapshots ─────────────────────►dim_notes
-  status_snapshot_sk (PK)
-  note_id → dim_notes
-  note_author_participant_id → dim_users
-  snapshot_date_id → dim_date
-  current_status / current_core_status
-  first_non_nmr_status / most_recent_non_nmr_status
-  timestamp_minute_of_final_scoring_output  (dedup key)
-
-gold.fact_note_requests
-  tweet_id (PK, NK)
-  note_request_feed_eligible_at
-  api_{small,large,xl}_feed_eligible_at
-  source_links / suggestions
-```
-
-**Key design decisions:**
-
-- `creator_type` (`'AI'` | `'Human'` | `'Unknown'`) is derived from `enrollment_state = 'apiEarnedIn'` in `user_enrollment` and persisted directly on `dim_notes` at load time.
-- `dim_notes` and `dim_users` use **SCD Type 2**: attribute changes create a new version row (`valid_from`/`valid_to`/`is_current`), and logical deletions set `is_deleted = TRUE`.
-- Surrogate keys (`_sk`) are ETL-managed INT64 sequences (BigQuery has no native IDENTITY columns).
+**Schema drift is real and handled.** X appends new columns over time (e.g. `isCollaborativeNote` on notes and `suggestion`/`suggestionId` on ratings appeared during 2026). Older files whose header is a strict *prefix* of the current schema load fine — missing trailing columns become NULL. A renamed, reordered, or unknown column fails the run loudly instead of scrambling data. One known break: January 2026 `batSignals` files use an entirely different old schema and are currently refused (see [Historical Backfill](#historical-backfill)).
 
 ---
 
@@ -120,71 +77,76 @@ gold.fact_note_requests
 
 ### Bronze — `birdwatch2025.bronze`
 
-Raw ingestion layer. Append-only; never truncated. Each daily pipeline run adds one `_data_date` partition per table. All source columns are stored as `STRING` exactly as they appear in the TSV files.
+Raw landing zone. Append-only, never truncated in normal operation; each run adds one `_data_date` partition per table. All source columns stored as `STRING` exactly as they appear in the TSV — typing mistakes can never corrupt the landing copy, and Silver/Gold can always be rebuilt from Bronze without re-downloading.
 
-| Table | Source file |
-|---|---|
-| `bronze.notes` | `notes-*.zip` |
-| `bronze.ratings` | `ratings-*.zip` |
-| `bronze.note_status_history` | `noteStatusHistory-*.zip` |
-| `bronze.user_enrollment` | `userEnrollment-*.zip` |
-| `bronze.note_requests` | `batSignals-*.zip` |
-
-Every row carries four ETL metadata columns: `_gcs_prefix`, `_data_date`, `_load_timestamp`, `_source_filename`.
-
-DDL: `sql/01_bronze.sql`
+Every row carries four ETL metadata columns: `_gcs_prefix`, `_data_date` (partition key), `_load_timestamp`, `_source_filename`. The last one powers idempotent restarts: a resumed run skips shards whose filename is already present in the partition.
 
 ### Silver — `birdwatch2025.silver`
 
-Cleaning layer, implemented as **BigQuery views** (no data copy). Silver always reflects the latest `_data_date` partition in Bronze, automatically, with no ETL action required.
+The cleaning layer, defined once per dataset as a **table function** and consumed two ways:
 
-Each view applies:
-- Deduplication (`ROW_NUMBER() OVER (PARTITION BY natural_key ORDER BY ...)`)
-- Type casting (`CAST(... AS INT64)`, `TIMESTAMP_MILLIS(...)`)
-- Column renaming to snake_case
-- Derived fields (`creator_type`, NULL-safe epoch conversions for sentinel values like `timestampOfLastEarnOut = '1'`)
+- **`silver.<name>_at(snapshot_date DATE)`** — the transform itself: type casting (`SAFE_CAST`), snake_case renaming, deduplication with a deterministic tie-break, sentinel handling (`'1'`, `'-1'`, `''` → NULL), and the `creator_type` derivation. Called with a literal date, BigQuery inlines it and **prunes the scan to a single Bronze partition**.
+- **`silver.wrk_<name>`** — physical tables the pipeline materializes each run for the exact date being processed. Every Gold statement reads these small single-snapshot tables, never the raw partitions.
 
-| View | Dedup key |
-|---|---|
-| `silver.notes` | `noteId` |
-| `silver.ratings` | `(noteId, raterParticipantId)` |
-| `silver.note_status_history` | `noteId` (latest `timestampMinuteOfFinalScoringOutput`) |
-| `silver.user_enrollment` | `participantId` |
-| `silver.note_requests` | `tweetId` |
-
-DDL: `sql/02_silver.sql`
+There are also convenience views (`silver.notes`, etc.) showing the *latest* snapshot for ad-hoc exploration. **They cannot be partition-pruned and are never used by the pipeline** — a full scan of `bronze.ratings` is tens of billions of rows once history accumulates.
 
 ### Gold — `birdwatch2025.gold`
 
-BI-ready layer. Updated daily by the load pipeline via BigQuery `MERGE` and `INSERT` statements reading from Silver views.
+The BI-ready star schema (full column reference: [`sql/README.md`](sql/README.md), ERD: [`schema.mermaid`](schema.mermaid)):
 
-**Dimension tables (SCD2):**
-
-| Table | Load pattern |
-|---|---|
-| `gold.dim_notes` | 3-step SCD2 MERGE (new + changed + deleted) |
-| `gold.dim_users` | 3-step SCD2 MERGE |
-
-**Fact tables:**
-
-| Table | Load pattern | Dedup key |
+| Object | Kind | Grain / key |
 |---|---|---|
-| `gold.fact_ratings` | INSERT WHERE NOT EXISTS | `(note_id, rater_participant_id)` |
-| `gold.fact_note_status_snapshots` | INSERT WHERE NOT EXISTS | `(note_id, timestamp_minute_of_final_scoring_output)` |
-| `gold.fact_note_requests` | MERGE (upsert) | `tweet_id` |
+| `dim_notes` | SCD2 dimension | one row per *version* of each note (`note_id`) |
+| `dim_users` | SCD2 dimension | one row per *version* of each contributor (`participant_id`) |
+| `fact_ratings` | append-only fact | `(note_id, rater_participant_id)` |
+| `fact_note_status_snapshots` | append-only fact | `(note_id, timestamp_minute_of_final_scoring_output)` |
+| `fact_note_requests` | upserted fact | `tweet_id` |
+| `v_current_note_status`, `v_weekly_note_counts`, `v_publication_funnel`, `v_rater_lifecycle`, `v_top_tweets_by_notes`, `v_contributor_score_panel` | BI views | see `sql/README.md` |
+| `pipeline_log` | ops table | one row per pipeline run |
 
-**BI views (Looker Studio ready):**
+A `gold_mock` dataset (`sql/06_gold_mock.sql`) mirrors the Gold schema with a small hand-built scenario for Power BI development.
 
-| View | Description |
-|---|---|
-| `gold.v_current_note_status` | Latest scoring snapshot per note |
-| `gold.v_weekly_note_counts` | Weekly note creation counts by `creator_type` |
-| `gold.v_publication_funnel` | Written → rated → Currently Rated Helpful funnel |
-| `gold.v_rater_lifecycle` | All SCD2 enrollment state changes per user |
-| `gold.v_top_tweets_by_notes` | Tweets with the most community notes |
-| `gold.v_contributor_score_panel` | Contributor scoring group panel over time |
+---
 
-DDL: `sql/03_gold_dimensions.sql`, `sql/04_gold_facts.sql`, `sql/05_gold_views.sql`
+## SCD Type 2 — How History Works
+
+When a tracked attribute of a note or user changes between daily snapshots, the old row is closed and a new version row is inserted. Example — a note whose author flips from Human to AI enrollment on July 3:
+
+| note_id | creator_type | valid_from | valid_to | is_current |
+|---|---|---|---|---|
+| 1934… | Human | 2026-06-30 | 2026-07-03 | false |
+| 1934… | AI | 2026-07-03 | *NULL* | true |
+
+**Semantics you must know to query this correctly:**
+
+- Intervals are **half-open**: a version is active for `valid_from <= d < valid_to`. `valid_to IS NULL` means current. "State as of July 1" is therefore:
+
+  ```sql
+  SELECT * FROM `birdwatch2025.gold.dim_notes`
+  WHERE valid_from <= '2026-07-01'
+    AND (valid_to IS NULL OR valid_to > '2026-07-01');
+  ```
+
+- **Change detection** compares a row hash — `MD5(TO_JSON_STRING(STRUCT(<tracked columns>)))` — so field boundaries are unambiguous and NULL is distinct from empty string.
+- **Surrogate keys** are `FARM_FINGERPRINT(natural_key || '|' || valid_from)`: deterministic (re-running a date regenerates the same key), collision-safe under concurrency, intentionally *not* sequential.
+- **Deletions** are logical: a record present in Gold but missing from the day's snapshot gets `is_deleted = TRUE` and a closed interval. If it later reappears, a fresh current version is inserted automatically.
+- `creator_type` on `dim_notes` comes from joining the author to that day's `user_enrollment` snapshot (`apiEarnedIn` → `'AI'`, missing → `'Unknown'`, else `'Human'`) — so an author's enrollment change versions their notes too, which is exactly what the research needs.
+
+---
+
+## Reliability Design
+
+Lessons from the July 2026 code review (`CODE_REVIEW.md`), all implemented:
+
+- **Atomicity:** each dimension's SCD2 steps run inside one `BEGIN TRANSACTION … COMMIT` script job — a mid-run crash can't strand records without a current row.
+- **Idempotency everywhere:** Bronze skips already-loaded shards; SCD2 re-runs of a date are no-ops; fact loads dedup on natural keys. Any date can be retried safely.
+- **Freshness guard:** the pipeline refuses to load a `data_date` older than the last success unless explicitly told it's a backfill — no accidental history rewrites, and a stalled downloader surfaces as a failure instead of silent staleness.
+- **Mass-delete guard:** if a source snapshot shrinks >20% vs the current dimension (truncated upstream file), deletion marking is skipped with a loud warning.
+- **Quote-safe loading:** Bronze load jobs set `quote_character=""` — the TSVs are unquoted, and BigQuery's default `"` handling was silently merging ~28% of ratings rows before this fix.
+- **Bounded memory:** ZIPs are streamed from GCS (seekable reader → line processor → GZIP → GCS), never held in RAM; a shard costs ~100 MB regardless of size.
+- **Cost control:** every pipeline scan is partition-pruned via the literal-date TVFs; `fact_ratings` loads are watermark-filtered (`created_at >= last loaded − 7 days`) so the daily anti-join touches a window, not 220M+ rows.
+- **Single-flight:** the loader runs with `max-instances=1`/`concurrency=1` so two pipeline runs can never interleave SCD2 writes.
+- **Ops trail:** every run writes `pipeline_log` (uuid `run_id`, status `SUCCESS`/`SUCCESS_BRONZE`/`FAILED`, per-category row counts, error message) via plain INSERT DML.
 
 ---
 
@@ -192,28 +154,29 @@ DDL: `sql/03_gold_dimensions.sql`, `sql/04_gold_facts.sql`, `sql/05_gold_views.s
 
 ### `services/download-birdwatch-daily/`
 
-Cloud Function that runs daily at 8 AM ET. Downloads all ZIP shards for each category from the X public data URL and streams them to `gs://birdwatch_raw_data/`.
-
-| File | Purpose |
-|---|---|
-| `main.py` | Cloud Function entry point (`download_daily_snapshot`). Accepts `{"date": "YYYY-MM-DD"}` or defaults to today. 3 parallel download workers. |
-| `requirements.txt` | `requests`, `google-cloud-storage`, `functions-framework` |
-| `download-documentation.md` | Operations guide: deploy, trigger manually, monitor, update schedule |
+Cloud Function, 8 AM ET daily (scheduler `birdwatch-daily-download`). Probes X's CDN for that day's shards and streams them to GCS. **Intentionally unchanged by recent work.**
 
 ### `services/load-birdwatch-to-bigquery/`
 
-Cloud Function that runs daily at 9 AM ET (after download completes). Reads from GCS and loads all Bronze → Silver → Gold layers.
+Cloud Function (gen2, 4 vCPU / 4 GB / 60 min / max 1 instance), 2 PM ET daily (scheduler `birdwatch-daily-load`).
 
 | File | Purpose |
 |---|---|
-| `main.py` | Cloud Function entry point (`load_birdwatch_to_bigquery`). Accepts `{"date": "YYYY-MM-DD"}` or defaults to latest GCS prefix. Orchestrates all pipeline steps and writes to `gold.pipeline_log`. |
-| `ingest.py` | GCS prefix resolution, ZIP streaming, TSV header validation, shard concatenation |
-| `bronze.py` | `WRITE_APPEND` to partitioned Bronze tables (never truncates) |
-| `scd2.py` | 3-step SCD2 MERGE logic for `gold.dim_notes` and `gold.dim_users` |
-| `load_facts.py` | INSERT (skip existing) for fact tables; MERGE for `fact_note_requests` |
-| `backfill.py` | Phase 2 historical replay — see [Roadmap](#roadmap-historical-backfill) |
-| `requirements.txt` | `functions-framework`, `google-cloud-bigquery`, `google-cloud-storage`, `pandas`, `pyarrow`, `db-dtypes` |
-| `load-documentation.md` | Operations guide: first-time setup, deploy, trigger manually, monitor, backfill |
+| `main.py` | Entry point + orchestration. HTTP body: `{"date": "YYYY-MM-DD"}` (download date; optional) plus optional booleans `bronze_only`, `gold_only`, `allow_backfill`. Generates `run_id`, enforces the freshness guard, writes `pipeline_log`. |
+| `ingest.py` | Prefix resolution (legacy + year-qualified), streamed ZIP→GZIP-TSV shard preparation, header validation with NULL-padding for older prefixes. `EXPECTED_HEADERS` here is the single source of truth for source columns. |
+| `bronze.py` | Native GCS→BigQuery load jobs (`WRITE_APPEND`, `quote_character=""`), temp-file cleanup. |
+| `silver.py` | Materializes `silver.wrk_*` from the TVFs for one literal date; fails on empty snapshots. |
+| `scd2.py` | Transactional SCD2 for both dimensions (temp src table, JSON-struct hash, fingerprint keys, delete guard). |
+| `load_facts.py` | Watermarked `fact_ratings` insert; snapshot insert; `fact_note_requests` MERGE. |
+| `backfill.py` | Two-phase historical replay (see below). |
+| `requirements.txt` | Just `functions-framework`, `google-cloud-bigquery`, `google-cloud-storage`. |
+
+### `infra/`
+
+| File | Purpose |
+|---|---|
+| `gcs_temp_lifecycle.json` | Bucket lifecycle rule: delete `_temp/**` after 1 day (applied). |
+| `backfill_bronze_via_function.sh` | Drives Bronze backfill *through the Cloud Function* so terabytes of shard data stay inside GCP. Resumable (skips dates already logged 200), patient retries on 429/timeouts. |
 
 ---
 
@@ -222,107 +185,140 @@ Cloud Function that runs daily at 9 AM ET (after download completes). Reads from
 ### First-time setup
 
 ```bash
-# 1. Create BigQuery datasets
+# 1. Datasets
 bq mk --dataset --location=us-central1 birdwatch2025:bronze
 bq mk --dataset --location=us-central1 birdwatch2025:silver
 bq mk --dataset --location=us-central1 birdwatch2025:gold
 
-# 2. Create tables and views (run in order)
+# 2. DDL, in order. CAUTION: 03/04 are CREATE OR REPLACE — they wipe Gold + pipeline_log.
 bq query --use_legacy_sql=false < sql/01_bronze.sql
-bq query --use_legacy_sql=false < sql/02_silver.sql
+bq query --use_legacy_sql=false < sql/02_silver.sql          # table functions + views
 bq query --use_legacy_sql=false < sql/03_gold_dimensions.sql
 bq query --use_legacy_sql=false < sql/04_gold_facts.sql
 bq query --use_legacy_sql=false < sql/05_gold_views.sql
 
-# 3. Deploy Cloud Functions
-cd services/download-birdwatch-daily
-gcloud functions deploy download-birdwatch-daily \
-    --gen2 --runtime=python311 --region=us-central1 \
-    --source=. --entry-point=download_daily_snapshot \
-    --trigger-http --timeout=720s --memory=512MB
+# 3. Bucket lifecycle rule for loader temp files
+gsutil lifecycle set infra/gcs_temp_lifecycle.json gs://birdwatch_raw_data
 
-cd ../load-birdwatch-to-bigquery
+# 4. Deploy the loader
+cd services/load-birdwatch-to-bigquery
 gcloud functions deploy load-birdwatch-to-bigquery \
     --gen2 --runtime=python311 --region=us-central1 \
     --source=. --entry-point=load_birdwatch_to_bigquery \
-    --trigger-http --timeout=1800s --memory=2048MB
+    --trigger-http --timeout=3600s --memory=4096MB --cpu=4 \
+    --concurrency=1 --max-instances=1 --project=birdwatch2025
+
+# 5. Daily trigger (no retries — retrying a partially-run SCD2 date must be a human decision)
+gcloud scheduler jobs create http birdwatch-daily-load \
+    --location=us-central1 --schedule="0 14 * * *" --time-zone="America/New_York" \
+    --uri="https://us-central1-birdwatch2025.cloudfunctions.net/load-birdwatch-to-bigquery" \
+    --http-method=POST --attempt-deadline=1800s \
+    --oidc-service-account-email=125867967203-compute@developer.gserviceaccount.com
 ```
 
 ### Trigger a load manually
 
 ```bash
-# Load latest available data
-curl -X POST \
-  "https://us-central1-birdwatch2025.cloudfunctions.net/load-birdwatch-to-bigquery" \
-  -H "Authorization: bearer $(gcloud auth print-identity-token)" \
-  -H "Content-Type: application/json"
+# Normal daily run (latest prefix, freshness-guarded)
+gcloud scheduler jobs run birdwatch-daily-load --location=us-central1
 
-# Load a specific date (download date, not data date)
-curl -X POST \
-  "https://us-central1-birdwatch2025.cloudfunctions.net/load-birdwatch-to-bigquery" \
+# Specific date / phases via curl — "date" is the DOWNLOAD date (data date = −3 days)
+curl -X POST "https://us-central1-birdwatch2025.cloudfunctions.net/load-birdwatch-to-bigquery" \
   -H "Authorization: bearer $(gcloud auth print-identity-token)" \
   -H "Content-Type: application/json" \
-  -d '{"date": "2026-06-25"}'
+  -d '{"date": "2026-07-09", "gold_only": true, "allow_backfill": true}'
 ```
 
-### Monitor pipeline health
+### Monitor
+
+```bash
+gcloud functions logs read load-birdwatch-to-bigquery --region=us-central1 --gen2 --limit=50
+```
 
 ```sql
--- Recent runs
-SELECT run_date, gcs_prefix, status, notes_rows, ratings_rows, error_message
+-- Run history (statuses: SUCCESS | SUCCESS_BRONZE | FAILED)
+SELECT run_date, data_date, status, ratings_rows, error_message, started_at, completed_at
 FROM `birdwatch2025.gold.pipeline_log`
-ORDER BY run_date DESC LIMIT 10;
+ORDER BY started_at DESC LIMIT 10;
 
--- Gold layer counts
-SELECT COUNT(*) FROM `birdwatch2025.gold.dim_notes` WHERE is_current = TRUE;
-SELECT COUNT(*) FROM `birdwatch2025.gold.fact_ratings`;
-SELECT * FROM `birdwatch2025.gold.v_publication_funnel`;
+-- Integrity invariants — both must return 0 rows, always
+SELECT note_id FROM `birdwatch2025.gold.dim_notes`
+WHERE is_current GROUP BY note_id HAVING COUNT(*) > 1;
+SELECT participant_id FROM `birdwatch2025.gold.dim_users`
+WHERE is_current GROUP BY participant_id HAVING COUNT(*) > 1;
 ```
 
 ---
 
-## Roadmap: Historical Backfill
+## Querying: Worked Examples
 
-The GCS bucket contains daily snapshots going back to **January 1, 2026**. The pipeline currently loads only from the latest available date. The next phase replays all historical prefixes in chronological order to build accurate SCD2 history for `dim_notes` and `dim_users`.
+**AI vs Human note production (current notes):**
 
-**Why chronological order matters for SCD2:** Each day's run compares Silver (latest data) against Gold (yesterday's state) to detect changes. Running Jan 1 first means every record starts with `valid_from = 2026-01-01`; running Jan 2 then detects the first set of changes and creates version 2 rows with `valid_from = 2026-01-02`, and so on. Processing out of order would corrupt the `valid_from`/`valid_to` chains.
+```sql
+SELECT creator_type, COUNT(*) AS notes
+FROM `birdwatch2025.gold.dim_notes`
+WHERE is_current
+GROUP BY creator_type;
+-- 2026-07-10 result: AI 168,456 · Human 2,696,658 · plus Unknown
+```
 
-**Plan:**
+**A note's full version history:**
 
-1. Truncate all Gold dim and fact tables (the current data loaded for Phase 1 has `valid_from = 2026-06-xx` and would break the SCD2 chain if left in place).
+```sql
+SELECT valid_from, valid_to, is_current, is_deleted, creator_type, classification
+FROM `birdwatch2025.gold.dim_notes`
+WHERE note_id = 1934567890123456789
+ORDER BY valid_from;
+```
 
-   ```sql
-   TRUNCATE TABLE `birdwatch2025.gold.dim_notes`;
-   TRUNCATE TABLE `birdwatch2025.gold.dim_users`;
-   TRUNCATE TABLE `birdwatch2025.gold.fact_ratings`;
-   TRUNCATE TABLE `birdwatch2025.gold.fact_note_status_snapshots`;
-   TRUNCATE TABLE `birdwatch2025.gold.fact_note_requests`;
-   ```
+**How many notes changed per day (SCD2 heartbeat):**
 
-2. Run the backfill script from the load service:
+```sql
+SELECT valid_from, COUNT(*) AS new_versions
+FROM `birdwatch2025.gold.dim_notes`
+GROUP BY valid_from ORDER BY valid_from;
+-- Expect one large seeding date, then a few thousand versions/day
+```
 
-   ```bash
-   cd services/load-birdwatch-to-bigquery
+**Current status of every AI-authored note:**
 
-   # Dry run: list all GCS prefixes that would be processed
-   python backfill.py --dry-run
+```sql
+SELECT s.current_status, COUNT(*) AS notes
+FROM `birdwatch2025.gold.v_current_note_status` s
+JOIN `birdwatch2025.gold.dim_notes` n
+  ON s.note_id = n.note_id AND n.is_current
+WHERE n.creator_type = 'AI'
+GROUP BY s.current_status;
+```
 
-   # Full backfill: Jan 1, 2026 → yesterday
-   python backfill.py
+**Ad-hoc peek at any historical raw snapshot (partition-pruned):**
 
-   # Or a custom range
-   python backfill.py 2026-01-01 2026-06-25
-   ```
+```sql
+SELECT * FROM `birdwatch2025.silver.notes_at`(DATE '2026-07-01') LIMIT 100;
+```
 
-   The script iterates chronologically, skips dates with no GCS data, and continues past individual failures (logging them to `gold.pipeline_log`).
+---
 
-3. After backfill, check for gaps:
+## Historical Backfill
 
-   ```sql
-   SELECT run_date, status, error_message
-   FROM `birdwatch2025.gold.pipeline_log`
-   WHERE status = 'FAILED'
-   ORDER BY run_date;
-   ```
+The bucket holds daily snapshots back to **January 1, 2026** (~180 prefixes). Data dates **2026-06-30 → present** are loaded and verified; the January-onward replay is pending.
 
-**Estimated scope:** ~177 daily prefixes (Jan 1 → Jun 26, 2026). Each run processes ~10 shards and runs 9 BigQuery DML statements. Expected wall time: 2–4 hours depending on data volume.
+**Why order matters:** SCD2 history is built by diffing consecutive snapshots against warehouse state. Bronze loads are order-independent; Gold must be strictly chronological. Hence two phases:
+
+```bash
+# Phase A — Bronze, parallel, runs INSIDE GCP via the function (terabytes never touch your laptop)
+gsutil ls gs://birdwatch_raw_data/ | ...build dates file...   # see infra script header
+bash infra/backfill_bronze_via_function.sh dates.txt results.tsv 6
+
+# Phase B — Gold, strictly serial, halts on first failure (never skip a date)
+python backfill.py 2026-01-01 2026-07-06 --gold-only
+```
+
+**Before running the full backfill:**
+
+1. **Co-locate the loader with the bucket.** Deploy a copy of the function in `northamerica-northeast1` — cross-region streaming measured ~6× slower during the July 2026 subset test and dominates wall-clock time.
+2. **Decide on old-format `batSignals`.** January files use a per-request schema (`userId, tweetId, createdAtMillis, sourceLink`) instead of the current per-tweet one; the loader refuses them by design. Options: a second Bronze table, a mapping, or skipping the category for early dates.
+3. **Truncate Gold first** (`dim_notes`, `dim_users`, all three facts, `pipeline_log`) — existing history starts at 2026-06-30 and must be rebuilt from January so version chains are complete.
+4. **Run Phase B from an always-on machine, or drive it through the function** (`gold_only` per date, sequential). Laptop sleep froze one overnight attempt; `caffeinate` does not survive a closed lid.
+
+Bronze partitions already banked (including partial January ones from earlier attempts) are reused automatically — resumed dates skip loaded shards.
