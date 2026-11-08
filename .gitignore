@@ -230,3 +230,7 @@ tmp
 
 # Business folders
 deliverables
+# Local Phase 2 extraction (raw GCS downloads and Parquet outputs)
+data/raw/
+exports/
+.venv/
