@@ -255,11 +255,12 @@ gcloud functions deploy load-birdwatch-to-bigquery \
     --concurrency=1 --max-instances=1 --project=birdwatch2025
 
 # 5. Daily trigger (no retries — retrying a partially-run SCD2 date must be a human decision)
+#    <PROJECT_NUMBER>: gcloud projects describe birdwatch2025 --format='value(projectNumber)'
 gcloud scheduler jobs create http birdwatch-daily-load \
     --location=us-central1 --schedule="0 14 * * *" --time-zone="America/New_York" \
     --uri="https://us-central1-birdwatch2025.cloudfunctions.net/load-birdwatch-to-bigquery" \
     --http-method=POST --attempt-deadline=1800s \
-    --oidc-service-account-email=125867967203-compute@developer.gserviceaccount.com
+    --oidc-service-account-email=<PROJECT_NUMBER>-compute@developer.gserviceaccount.com
 ```
 
 ### Trigger a load manually

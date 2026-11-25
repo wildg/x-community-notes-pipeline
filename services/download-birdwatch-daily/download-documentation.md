@@ -139,5 +139,5 @@ gcloud functions delete download-birdwatch-daily --region=us-central1 --gen2
 | Function | `us-central1/download-birdwatch-daily` |
 | Scheduler | `us-central1/birdwatch-daily-download` |
 | GCS Bucket | `gs://birdwatch_raw_data/` |
-| Service Account | `125867967203-compute@developer.gserviceaccount.com` |
+| Service Account | `<PROJECT_NUMBER>-compute@developer.gserviceaccount.com` |
 | Console URL | [Cloud Functions](https://console.cloud.google.com/functions/details/us-central1/download-birdwatch-daily?project=birdwatch2025) |

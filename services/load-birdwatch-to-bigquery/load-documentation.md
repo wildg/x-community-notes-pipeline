@@ -76,7 +76,7 @@ gcloud scheduler jobs create http birdwatch-daily-load \
     --schedule="0 14 * * *" \
     --uri="https://us-central1-birdwatch2025.cloudfunctions.net/load-birdwatch-to-bigquery" \
     --http-method=POST \
-    --oidc-service-account-email=125867967203-compute@developer.gserviceaccount.com \
+    --oidc-service-account-email=<PROJECT_NUMBER>-compute@developer.gserviceaccount.com \
     --time-zone="America/New_York"
 ```
 
@@ -252,5 +252,5 @@ gcloud functions delete load-birdwatch-to-bigquery --region=us-central1 --gen2
 | Bronze dataset | `birdwatch2025.bronze` |
 | Silver dataset | `birdwatch2025.silver` |
 | Gold dataset | `birdwatch2025.gold` |
-| Service Account | `125867967203-compute@developer.gserviceaccount.com` |
+| Service Account | `<PROJECT_NUMBER>-compute@developer.gserviceaccount.com` |
 | Region | `us-central1` |
