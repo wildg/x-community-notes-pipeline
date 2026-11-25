@@ -1,0 +1,76 @@
+{
+  "track": "track_a",
+  "taxonomy_version": "v2.1",
+  "codebook_id": "v2.1-c75ecbb9",
+  "embedding_model": "multilingual-e5-base@d1287505",
+  "held_out_posts": 1101,
+  "trained_at": "2026-11-14T13:00:39+00:00",
+  "labels": "keyword weak labels (lexicons.json)",
+  "weak_labels": {
+    "lexicon_version": "v1",
+    "texts_seen": 120962,
+    "weak_labeled": 43729,
+    "weak_labeled_by_topic": {
+      "crime_safety_disasters": 2764,
+      "economy_finance": 1109,
+      "entertainment_celebrity": 1768,
+      "health_medicine": 3336,
+      "politics_government": 5961,
+      "scams_spam_ads": 5007,
+      "science_environment": 709,
+      "society_culture_religion": 1343,
+      "sports": 4023,
+      "technology_ai": 595,
+      "unclear": 12358,
+      "war_geopolitics": 4756
+    },
+    "cap_per_topic": 2000,
+    "check_against_claude_training_labels": {
+      "claude_labeled_texts": 5991,
+      "weak_labeled": 2180,
+      "coverage": 0.3639,
+      "agreement_with_claude": 0.7945
+    }
+  },
+  "n_train": 19524,
+  "train_by_topic": {
+    "crime_safety_disasters": 2000,
+    "health_medicine": 2000,
+    "politics_government": 2000,
+    "scams_spam_ads": 2000,
+    "sports": 2000,
+    "unclear": 2000,
+    "war_geopolitics": 2000,
+    "entertainment_celebrity": 1768,
+    "society_culture_religion": 1343,
+    "economy_finance": 1109,
+    "science_environment": 709,
+    "technology_ai": 595
+  },
+  "heads": {
+    "topic": {
+      "classes": [
+        "crime_safety_disasters",
+        "economy_finance",
+        "entertainment_celebrity",
+        "health_medicine",
+        "politics_government",
+        "scams_spam_ads",
+        "science_environment",
+        "society_culture_religion",
+        "sports",
+        "technology_ai",
+        "unclear",
+        "war_geopolitics"
+      ],
+      "C": 4.0,
+      "cv_macro_f1": 0.8719,
+      "cv_macro_f1_by_C": {
+        "1.0": 0.8649,
+        "4.0": 0.8719,
+        "16.0": 0.87,
+        "64.0": 0.8606
+      }
+    }
+  }
+}

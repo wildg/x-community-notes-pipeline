@@ -1,0 +1,104 @@
+{
+  "lexicon_version": "v1",
+  "about": [
+    "Keyword seeds for Track A weak labels, in English, Spanish, Portuguese, Japanese and French.",
+    "Written by Claude Code on 2026-11-13 as a fixed list. Nothing calls a model at run time.",
+    "The x_seed lists are copied from X's open-source scorer (scoring/src/scoring/topic_model.py).",
+    "Matching runs on the lowercased note text with URLs kept. A term matches at the start of a word, so 'vaccin' also matches 'vaccines'. A term that ends in '|' must also end the word, so 'war|' does not match 'warning'. Japanese terms match anywhere.",
+    "A 'strong' term counts as two matches."
+  ],
+  "topics": {
+    "politics_government": {
+      "strong": ["election", "parliament", "senate|", "senator", "congress|", "white house", "prime minister", "executive order", "impeach", "referendum", "elecciones", "eleição", "eleições", "élection", "選挙", "国会", "首相", "自民党", "assemblée nationale", "câmara dos deputados", "democrats|", "republicans|"],
+      "terms": ["ballot", "voter", "voting", "legislat", "president|", "presidential", "governor", "mayor", "democrat", "republican", "gop|", "biden", "trump", "obama", "immigration", "deport", "asylum", "supreme court", "policy", "policies", "lawmaker", "labour party", "tory", "tories", "starmer", "macron", "modi|", "bjp|", "lula|", "bolsonaro", "milei", "erdogan", "erdoğan", "maduro", "sheinbaum", "kirchner",
+                "gobierno", "presidente", "presidenta", "diputad", "senador", "congreso", "ministro", "ministra", "ministerio", "alcalde", "psoe|", "morena|",
+                "governo", "deputad", "ministério", "prefeito", "stf|",
+                "政府", "総理", "大臣", "議員", "政党", "立憲", "維新", "参政党", "法案", "与党", "野党", "知事", "市長", "政策", "移民",
+                "gouvernement", "président", "ministre", "député", "sénat", "le pen", "mélenchon"]
+    },
+    "war_geopolitics": {
+      "x_seed": ["ukrain", "russia", "kiev", "kyiv", "moscow", "zelensky", "putin", "israel", "palestin", "gaza", "jerusalem", "hamas|"],
+      "strong": ["gaza", "hamas|", "idf|", "hezbollah", "houthi", "irgc|", "centcom", "ukrain", "zelensky", "airstrike", "air strike", "ceasefire", "missile", "ガザ", "ウクライナ", "空爆", "ミサイル", "ハマス", "停戦", "cessez-le-feu", "cessar-fogo", "alto el fuego"],
+      "terms": ["russia", "kiev", "kyiv", "moscow", "putin", "israel", "palestin", "jerusalem", "iran|", "iranian", "tehran", "drone strike", "troops", "military", "army|", "navy|", "invasion", "war|", "wars|", "warfare", "nato|", "pentagon", "nuclear weapon", "nuclear program", "sanctions", "kashmir", "taliban", "syria", "lebanon", "yemen", "west bank", "netanyahu", "khamenei", "soldiers", "warship", "fighter jet",
+                "guerra", "ejército", "misil", "ataque aéreo", "tropas", "militar", "invasión", "israelí",
+                "exército", "míssil", "invasão",
+                "戦争", "軍事", "自衛隊", "侵攻", "イスラエル", "ロシア", "イラン", "北朝鮮", "米軍",
+                "guerre", "armée", "frappe aérienne", "troupes", "militaire", "israélien"]
+    },
+    "health_medicine": {
+      "strong": ["vaccin", "vacuna", "vacina", "ワクチン", "covid", "cancer", "cáncer", "câncer", "pubmed", "who.int", "ncbi.nlm", "clinical trial", "measles", "ivermectin", "diabetes", "糖尿病", "新型コロナ", "厚生労働省"],
+      "terms": ["pandemic", "virus", "disease", "medicine|", "medication", "fda|", "cdc|", "nih.gov", "doctor", "hospital", "patient", "symptom", "infection", "autism", "obesity", "nutrition", "vitamin", "surgery", "mental health", "health|", "healthcare", "medical", "hiv|", "mrna|", "pharma", "therapy",
+                "salud", "enfermedad", "médic", "paciente", "medicamento", "síntoma",
+                "saúde", "doença", "sintoma", "anvisa",
+                "感染", "がん", "医療", "病院", "医師", "患者", "健康", "症状", "治療",
+                "santé", "maladie", "médecin", "hôpital", "médicament", "symptôme"]
+    },
+    "science_environment": {
+      "strong": ["climate change", "global warming", "nasa|", "asteroid", "dinosaur", "ipcc|", "noaa|", "cambio climático", "calentamiento global", "mudança climática", "aquecimento global", "réchauffement climatique", "気候変動", "温暖化", "二酸化炭素"],
+      "terms": ["climate", "carbon dioxide", "co2|", "emissions", "space station", "planet", "telescope", "physic", "chemistry", "biolog", "species", "fossil", "evolution", "scientist", "scientific", "nature.com", "science.org", "astronom", "galaxy", "renewable", "wildlife", "ecosystem", "glacier", "meteorolog",
+                "clima", "científic", "especie", "planeta",
+                "espécie",
+                "科学", "宇宙", "惑星", "生物", "恐竜", "絶滅",
+                "climat", "scientifique", "espèce", "planète"]
+    },
+    "technology_ai": {
+      "strong": ["openai", "chatgpt", "software", "semiconductor", "nvidia", "cybersecur", "data breach", "ソフトウェア", "半導体", "logiciel"],
+      "terms": ["artificial intelligence", "machine learning", "llm|", "chatbot", "app store", "iphone", "android", "microsoft", "algorithm", "hacker", "hacked", "malware", "browser", "operating system", "smartphone", "gemini|", "anthropic", "deepmind", "starlink", "grok|",
+                "inteligencia artificial", "aplicación",
+                "inteligência artificial", "aplicativo",
+                "人工知能", "アプリ", "スマホ",
+                "intelligence artificielle"]
+    },
+    "economy_finance": {
+      "strong": ["inflation", "gdp|", "unemployment", "tariff", "stock market", "bitcoin", "interest rate", "federal reserve", "central bank", "recession", "inflación", "inflação", "desempleo", "desemprego", "chômage", "物価", "株価", "消費税", "インフレ", "円安", "日銀"],
+      "terms": ["crypto", "ethereum", "economy", "economic", "wage", "salary", "salaries", "price|", "prices|", "revenue", "profit", "bankrupt", "investor", "investment", "earnings", "tax|", "taxes|", "budget", "deficit", "debt|", "exports", "imports", "currency", "mortgage", "consumer",
+                "economía", "económic", "impuesto", "salario", "precio", "arancel", "pib|", "deuda",
+                "economia", "econômic", "imposto", "salário", "preço", "dívida",
+                "経済", "税金", "賃金", "関税", "景気", "財務省", "国債",
+                "économie", "économique", "impôt", "salaire", "dette"]
+    },
+    "crime_safety_disasters": {
+      "strong": ["murder", "homicide", "arrested", "earthquake", "hurricane", "wildfire", "tornado", "tsunami", "逮捕", "地震", "殺人", "津波", "tiroteo", "terremoto", "homicidio", "homicídio", "meurtre", "séisme"],
+      "terms": ["arrest", "police", "shooting", "shooter", "stabbing", "suspect", "convicted", "sentenced", "prison", "jail", "lawsuit", "court|", "charged with", "indicted", "robbery", "theft", "assault", "kidnap", "fbi|", "crime", "criminal", "flood", "crash", "accident", "evacuat", "victim", "sheriff", "cartel",
+                "policía", "asesin", "detenid", "sospechoso", "condenad", "cárcel", "prisión", "juicio", "tribunal", "delito", "crimen", "huracán", "inundación", "incendio", "accidente", "víctima",
+                "polícia", "assassin", "tiroteio", "suspeito", "prisão", "julgamento", "furacão", "enchente", "incêndio", "acidente", "vítima",
+                "警察", "容疑者", "裁判", "判決", "犯罪", "台風", "洪水", "火災", "事故", "被害者",
+                "fusillade", "condamné", "procès", "ouragan", "inondation", "incendie", "victime"]
+    },
+    "society_culture_religion": {
+      "strong": ["bible", "quran", "transgender", "lgbt", "slavery", "宗教", "聖書", "biblia", "bíblia", "キリスト教", "イスラム教"],
+      "terms": ["religio", "christian", "muslim", "islam", "jewish", "judaism", "hindu", "buddhis", "church", "mosque", "pope|", "catholic", "gender", "racis", "racial", "feminis", "colonial", "indigenous", "ethnic", "historical", "historian", "century", "ancient", "medieval", "university", "education", "tradition", "cultural", "demographic", "birth rate", "census",
+                "religión", "iglesia", "cristian", "musulm", "judío", "católic", "género", "siglo", "educación", "universidad",
+                "religião", "igreja", "muçulman", "judeu", "gênero", "século", "educação", "universidade",
+                "教会", "仏教", "神社", "差別", "ジェンダー", "歴史", "文化", "教育", "大学", "世紀",
+                "église", "chrétien", "musulman", "juif", "catholique", "siècle", "éducation", "université"]
+    },
+    "entertainment_celebrity": {
+      "strong": ["box office", "netflix", "anime", "manga", "k-pop", "kpop", "movie", "album", "hollywood", "music video", "アニメ", "映画", "声優", "漫画", "película", "filme"],
+      "terms": ["film|", "films|", "actor", "actress", "singer", "song|", "songs|", "concert", "disney", "marvel", "celebrity", "tv show", "video game", "gameplay", "playstation", "xbox", "nintendo", "bts|", "taylor swift", "grammy", "oscars|", "emmy", "streamer", "youtuber", "influencer", "tiktoker", "rapper", "trailer", "fandom", "idol|", "meme",
+                "actriz", "cantante", "canción", "concierto",
+                "atriz", "cantor", "música", "celebridade",
+                "俳優", "女優", "歌手", "マンガ", "ゲーム", "アイドル", "芸能", "ドラマ", "配信者", "vtuber", "番組", "楽曲",
+                "acteur", "actrice", "chanteu", "chanson", "célébrité"]
+    },
+    "sports": {
+      "x_seed": ["messi|", "ronaldo"],
+      "strong": ["world cup", "fifa", "uefa", "premier league", "champions league", "nba|", "nfl|", "football", "soccer", "wimbledon", "olympic", "espn", "copa del mundo", "copa do mundo", "coupe du monde", "fútbol", "futebol", "サッカー", "野球", "ワールドカップ", "w杯", "プロ野球", "messi|", "ronaldo"],
+      "terms": ["la liga", "mlb|", "nhl|", "ufc|", "wwe|", "f1|", "formula 1", "grand prix", "tennis", "golf|", "cricket", "rugby", "baseball", "basketball", "hockey", "boxing", "athlete", "referee", "goalkeeper", "striker", "midfielder", "quarterback", "touchdown", "offside", "tournament", "championship", "playoff", "semifinal", "semi-final", "bbc.com/sport", "sky sports",
+                "mundial|", "futbol", "selección", "gol|", "goles|", "árbitro", "jugador", "entrenador", "baloncesto", "béisbol",
+                "seleção", "gols|", "jogador", "treinador", "campeonato", "brasileirão", "flamengo", "corinthians", "palmeiras",
+                "選手", "試合", "五輪", "オリンピック", "大谷", "jリーグ", "相撲", "テニス", "日本代表",
+                "joueur", "entraîneur", "arbitre", "ligue 1", "psg|", "équipe de france"]
+    },
+    "scams_spam_ads": {
+      "x_seed": ["scam", "undisclosed ad", "terms of service", "help.x.com", "x.com/tos", "engagement farm", "spam", "gambling", "apostas", "apuestas", "dropship", "drop ship", "promotion"],
+      "strong": ["scam", "phishing", "giveaway", "undisclosed ad", "help.x.com", "x.com/tos", "engagement farm", "spam", "scamadviser", "ponzi", "pyramid scheme", "estafa", "arnaque", "escroquerie", "詐欺", "フィッシング", "インプレゾンビ", "スパム", "hameçonnage"],
+      "terms": ["terms of service", "gambling", "apostas", "apuestas", "dropship", "drop ship", "promotion", "airdrop", "impersonat", "malicious link", "casino", "betting", "affiliate link", "sponsored", "paid partnership", "advertis", "fraudulent",
+                "fraude", "publicidad", "suplantación",
+                "golpe|", "publicidade", "cassino",
+                "偽サイト", "当選", "広告", "ステマ", "副業", "アフィリエイト", "なりすまし",
+                "publicité", "usurpation"]
+    }
+  },
+  "unclear": ["nnn|", "no note needed", "note not needed", "not needed", "need a note", "needs a note", "no need for a note", "nota innecesaria", "no necesita nota", "no se necesita nota", "não precisa de nota", "nota desnecessária", "ノート不要", "ノートは不要", "ノートは必要ありません", "note inutile", "pas besoin de note"]
+}

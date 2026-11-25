@@ -234,3 +234,13 @@ deliverables
 data/raw/
 exports/
 .venv/
+
+# Documents
+Documents
+
+# fastText lid.176 model (131 MB, downloaded on first run)
+classification/language/models/
+
+# Front-end (Vite) dependencies and build output
+front-end/node_modules/
+front-end/dist/

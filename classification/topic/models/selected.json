@@ -1,0 +1,12 @@
+{
+  "selected": "track_b",
+  "why": "Higher test macro-F1.",
+  "test_macro_f1": {
+    "track_a": 0.5724,
+    "track_b": 0.6511
+  },
+  "gate_passed": false,
+  "evaluated_on": "exports/week_2026-07-14_2026-07-20",
+  "evaluated_at": "2026-11-14T13:21:56+00:00",
+  "taxonomy_version": "v2.1"
+}

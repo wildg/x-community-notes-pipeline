@@ -1,0 +1,65 @@
+{
+  "taxonomy_version": "v2.1",
+  "status": "provisional: not yet reviewed by the PI",
+  "topics": [
+    {"code": "politics_government", "name": "Politics and government",
+     "definition": "Elections, parties, politicians and officials acting in their role, legislation, public policy, immigration policy, government agencies, protests about policy."},
+    {"code": "war_geopolitics", "name": "War and geopolitics",
+     "definition": "Wars, military action, armed groups, terrorism tied to a conflict, diplomacy and confrontation between states."},
+    {"code": "health_medicine", "name": "Health and medicine",
+     "definition": "Diseases, vaccines, drugs, nutrition and diet claims, mental health, health agencies, medical research."},
+    {"code": "science_environment", "name": "Science and environment",
+     "definition": "Climate, weather science, space, physics, biology, animals and nature facts, energy as science, environment."},
+    {"code": "technology_ai", "name": "Technology and AI",
+     "definition": "Tech companies and platforms, AI systems as the subject, software, gadgets, the internet, cybersecurity, platform rules and features."},
+    {"code": "economy_finance", "name": "Economy and finance",
+     "definition": "Markets, prices, inflation, jobs, trade, taxes as economics, companies and their products as business, consumer affairs, crypto as an investment."},
+    {"code": "crime_safety_disasters", "name": "Crime, safety and disasters",
+     "definition": "Crimes, police, courts and trials, attacks outside a war, accidents, fires, storms, earthquakes and other disasters, public safety."},
+    {"code": "society_culture_religion", "name": "Society, culture and religion",
+     "definition": "Identity, gender, race, religion, history, education, language, demographics, social customs, media and journalism as institutions."},
+    {"code": "entertainment_celebrity", "name": "Entertainment and celebrity",
+     "definition": "Celebrities, film, TV, music, video games, anime, influencers, fandoms, memes and viral content with no other subject."},
+    {"code": "sports", "name": "Sports",
+     "definition": "Athletes, teams, matches, tournaments, sports rules and records, esports competitions."},
+    {"code": "scams_spam_ads", "name": "Scams, spam and ads",
+     "definition": "Fraud, phishing, fake giveaways, gambling or crypto promotions, spam accounts, undisclosed ads, impersonation for profit."},
+    {"code": "other", "name": "Other", "fallback": true,
+     "definition": "A clear subject that fits none of the topics above, such as food, travel, transport trivia or a personal dispute."},
+    {"code": "unclear", "name": "Unclear", "fallback": true,
+     "definition": "The text does not reveal a subject: 'no note needed' (NNN), an insult, a reply to another note, a bare link, or too few words."}
+  ],
+  "subtopics": {
+    "war_geopolitics": [
+      {"code": "ukraine_russia", "definition": "The war in Ukraine and Russia's confrontation with NATO."},
+      {"code": "israel_gaza_mideast", "definition": "Israel, Gaza, the West Bank, Lebanon, Syria and Yemen."},
+      {"code": "iran", "definition": "Iran as a party: strikes on or by Iran, its nuclear program, the IRGC."},
+      {"code": "south_asia", "definition": "India, Pakistan, Afghanistan, Bangladesh and their conflicts."},
+      {"code": "other", "definition": "Any other conflict or interstate dispute."}
+    ]
+  },
+  "flags": [
+    {"code": "synthetic_media", "column": "flag_synthetic_media",
+     "definition": "The note says the image, video or audio is AI-generated, a deepfake, digitally edited, or staged."},
+    {"code": "conspiracy", "column": "flag_conspiracy",
+     "definition": "The post pushes a conspiracy theory or pseudoscience, such as chemtrails, a flat earth, a stolen-election plot or a miracle cure."}
+  ],
+  "rules": [
+    "Label what the post and the note are about. The note's verdict (true, false, satire) does not change the topic.",
+    "Give one primary topic. Add a secondary topic only when a second topic is clearly present. Otherwise use null.",
+    "Scams win: a fake giveaway, phishing link, gambling or crypto promotion is scams_spam_ads even when it uses a celebrity, a politician or a company.",
+    "Military action or conflict between states is war_geopolitics. A domestic political fight about a war is politics_government with war_geopolitics as secondary.",
+    "A politician's or official's conduct is politics_government, even in a courtroom. Crimes and trials of other people are crime_safety_disasters.",
+    "AI-made or edited media gets the topic of what it shows, plus the synthetic_media flag. Use technology_ai only when the technology itself is the subject.",
+    "A viral clip, meme, animal video or curiosity with no other subject is entertainment_celebrity. A factual claim about animals or nature is science_environment.",
+    "Economic numbers, prices, markets and business are economy_finance. A fight over who should govern or which law to pass is politics_government.",
+    "A sports star's match, transfer or record is sports. Their private life is entertainment_celebrity.",
+    "Use unclear when the text does not reveal a subject. Use other only when the subject is clear and fits no topic.",
+    "A note that only says the media is AI-made, edited, old or from elsewhere, and names no subject, is unclear. Still set synthetic_media when it applies.",
+    "A 'no note needed' (NNN) note that still names the subject gets that subject's topic. It is unclear only when no subject can be told.",
+    "A note that says the post is copied, stolen or reposted to farm engagement or revenue is scams_spam_ads, unless the note is mainly about the copied content's subject.",
+    "When a note corrects where or when a photo or video was taken, use the topic of the event or person shown.",
+    "Set subtopic only when the primary or secondary topic is war_geopolitics. Otherwise use null.",
+    "Set sure to false when you would not be surprised if a careful reader picked a different primary topic."
+  ]
+}

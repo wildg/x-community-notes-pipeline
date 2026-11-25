@@ -178,6 +178,10 @@ Cloud Function (gen2, 4 vCPU / 4 GB / 60 min / max 1 instance), 2 PM ET daily (s
 | `gcs_temp_lifecycle.json` | Bucket lifecycle rule: delete `_temp/**` after 1 day (applied). |
 | `backfill_bronze_via_function.sh` | Drives Bronze backfill *through the Cloud Function* so terabytes of shard data stay inside GCP. Resumable (skips dates already logged 200), patient retries on 429/timeouts. |
 
+### `front-end/`
+
+React + TypeScript + Vite research dashboard (Phase 2 Deliverable 4 prototype). Reads static JSON from `front-end/public/` — no backend, no BigQuery. Five pages: three on a 1,000-note sample and two on aggregate counts for the July 14–20, 2026 week; the two data sets are never mixed. Run with `cd front-end && npm install && npm run dev`. See [`front-end/README.md`](front-end/README.md); each `front-end/src/` folder has its own README.
+
 ---
 
 ## Running the Pipeline

@@ -31,6 +31,12 @@ Two HTTP Cloud Functions. `download-birdwatch-daily` (in `us-central1`, Schedule
 
 The user has explicitly and repeatedly instructed: **do not modify `services/download-birdwatch-daily/`** (code or its scheduler). It still writes legacy `MMDD-MMDD-` blob names; the loader's `ingest.py` handles both that and `YYYYMMDD-YYYYMMDD-` and compares prefixes as real dates (year-boundary safe). Known accepted risk: MMDD names collide/overwrite after 12 months.
 
+## Front-end (`front-end/`)
+
+- React + TS + Vite dashboard, static JSON only (`front-end/public/`) — no backend, no BigQuery. Start at `front-end/README.md`; every `front-end/src/` folder has a README.
+- **Two data paths that must never be mixed:** pages 1–3 use a 1,000-note sample via `useCommunityNotes`; pages 4–5 (AI vs. Human, Language & Topic) load their own July 14–20 aggregate files and validate totals on load.
+- `npm run lint` (tsc) and `npm run build` must pass. `front-end/node_modules/` and `dist/` are git-ignored.
+
 ## Key commands
 
 ```bash
