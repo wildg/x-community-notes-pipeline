@@ -60,7 +60,22 @@ To set the cutoff, Claude Code reviewed a sample of notes. It read only the clea
 2. Fill in `lang_review` and `sure` for each note.
 3. Run `classify.py --labels <csv>`. It picks the lowest fastText cutoff at which `fasttext_conf` labels are at least 95% correct, then reports accuracy by `reason`, by detector and by language.
 
-The cutoff and the 50-character rule were tuned on the same week they are measured on, so the accuracy figures are optimistic. Review a fresh sample before trusting the numbers on the corpus. RAs can label the same sheet later to confirm them.
+The cutoff and the 50-character rule were tuned on the same week they are measured on, so the week's accuracy figures are optimistic. RAs can label the same sheet later to confirm them.
+
+## Corpus run (2026-11-20)
+
+The full corpus ran with the cutoff fixed at 0.7 and no retuning: `exports/corpus_2026-11-04/note_language.parquet`. It has 3,288,947 notes and 3,008,441 distinct texts. It took 49 minutes, 41 of them in langdetect, which runs on one core.
+
+- 87 languages. 0.88% `und`. 98.9% reliable.
+- A fresh blind Claude Code review of 530 corpus texts (`language_review_fresh.csv`, results in `language_review_fresh_results.json`) found 99.3% weighted accuracy. Labeled notes (not `und`) were 99.87% precise.
+
+Known weak spots. None are fixed yet; each one needs a decision from the user.
+
+- fastText labels some Arabic as Egyptian Arabic (`arz`). An alias to `ar` would fix it, but alias changes invalidate the detector cache and force a full rerun of about 50 minutes.
+- The 10-character `too_short` rule sends short Japanese notes to `und` (about 4,000 CJK notes).
+- Most `disagree_low_conf` notes are short English and could be recovered.
+
+A change in `combine.py` alone reuses the cached detector answers and reruns in minutes.
 
 ## Output columns
 

@@ -120,4 +120,4 @@ On 2026-11-23, `npm run lint` and `npm run build` both passed (Vite 8.3.8). Vite
 - **AI Studio leftovers in `vite.config.ts`.** The `DISABLE_HMR` switch and the plugin that copies `src/assets/` into `dist/` (there is no `src/assets/`). Harmless.
 - **No router, no URL state.** `App.tsx` switches pages with `useState`. Filters reset when the page reloads.
 - **No tests.**
-- **Different from the planned stack.** `Documents/Phase2_Revised_Scope_and_Approach.md` §6 planned an `app/` folder with TanStack Query, React Router, Recharts, MUI, Mock Service Worker, a `metrics.yaml` catalog and an `/api` contract. This prototype uses none of them.
+- **Different from the planned stack.** `Documents/Phase2_Revised_Scope_and_Approach.md` §6 (local only; `Documents/` is git-ignored) planned an `app/` folder with TanStack Query, React Router, Recharts, MUI, Mock Service Worker, a `metrics.yaml` catalog and an `/api` contract. This prototype uses none of them.

@@ -1,5 +1,7 @@
 # Birdwatch BigQuery Load Pipeline
 
+> **Status (2026-11-24):** this function is not deployed (found deleted 2026-09-27), and its BigQuery datasets were deleted on 2026-11-03. This page describes the early design. For the final Phase 1 design see the root `README.md` and `CLAUDE.md`. Before redeploying, add `timestampMillisAbovePcrhThreshold` to the `noteStatusHistory` entry in `EXPECTED_HEADERS` in `ingest.py`, or every current file will fail the header check.
+
 ## Overview
 
 A Cloud Function loads X Community Notes data from GCS into the BigQuery medallion data warehouse (Bronze → Silver → Gold) daily. It is intended to run after `download-birdwatch-daily` completes.

@@ -4,10 +4,14 @@ An academic research data warehouse for [X (Twitter) Community Notes](https://co
 
 **GCP Project:** `birdwatch2025` | **Functions/BigQuery region:** `us-central1` | **GCS bucket region:** `northamerica-northeast1`
 
+> **Status (checked 2026-11-24): the BigQuery warehouse no longer exists.** All datasets were deleted on 2026-11-03 and were not restored. The loader function is gone too. Only the download half still runs, so the raw ZIPs in `gs://birdwatch_raw_data` keep growing. Phase 2 work runs locally instead (see [Phase 2: Local Work](#phase-2-local-work)). The pipeline sections below describe the Phase 1 design. Keep them as the reference for any rebuild.
+
 ---
 
 ## Table of Contents
 
+- [Current Status](#current-status)
+- [Phase 2: Local Work](#phase-2-local-work)
 - [Architecture](#architecture)
 - [Data Sources](#data-sources)
 - [Medallion Layers](#medallion-layers)
@@ -17,6 +21,42 @@ An academic research data warehouse for [X (Twitter) Community Notes](https://co
 - [Running the Pipeline](#running-the-pipeline)
 - [Querying: Worked Examples](#querying-worked-examples)
 - [Historical Backfill](#historical-backfill)
+
+---
+
+## Current Status
+
+| Component | State |
+| --- | --- |
+| `download-birdwatch-daily` + scheduler `birdwatch-daily-download` | Running. Redeployed unchanged on 2026-10-21. |
+| `gs://birdwatch_raw_data` | Intact. Daily snapshots for data dates 2025-12-29 to 2026-11-21 at the root, and 160 snapshots for 2025-07-11 to 2025-12-28 in `2025/`. |
+| `load-birdwatch-to-bigquery` | Deleted (both regions). Scheduler `birdwatch-daily-load` is paused. |
+| BigQuery `bronze`, `silver`, `gold`, `gold_mock`, `gold_test` | Deleted 2026-11-03. Gold history and `pipeline_log` are lost. |
+| VM `backfill-driver` | Still running. Not needed any more. |
+| Power BI | Never built. |
+
+**Raw data gaps.** X keeps files on its CDN for about 7 days, so missed downloads are lost for good.
+
+- No blobs for data dates 01-09, 02-07 to 02-09, 04-30, 05-01, 05-07, 05-08, 05-15, 05-16, 08-24 to 08-28, 09-07 to 10-11, 10-22, 10-23, 10-25 and 11-03 (all 2026).
+- Some categories missing on 01-27, 01-28, 01-31, 02-01, 02-02, 02-04, 02-06, 02-10, 03-20, 05-20 and 05-22.
+- Each file is a cumulative snapshot, so one good day still holds every note back to 2021. Only the day-by-day change history is lost.
+
+---
+
+## Phase 2: Local Work
+
+Phase 2 (November 2026) runs on a laptop with no GCP compute. It has four deliverables: language classification, topic classification, an agent methodology document and a React app. The scope document is `Documents/Phase2_Revised_Scope_and_Approach.md`. The `Documents/` folder is git-ignored and kept locally.
+
+| Folder | What it is | State |
+| --- | --- | --- |
+| [`local/`](local/README.md) | Rebuilds Gold-shaped exports from the raw ZIPs with DuckDB, reusing the loader's headers, tracked columns and Silver SQL | Week 2026-07-14 to 07-20 and the 2026-11-04 corpus (3.29M notes) built |
+| [`classification/language/`](classification/language/README.md) | Deliverable 1. Three language detectors vote. | Run on the week and the full corpus. Fresh review: 99.3% weighted accuracy. |
+| [`classification/topic/`](classification/topic/README.md) | Deliverable 2. Embeddings plus logistic regression over 11 topics. | Run on the week. 70.5% accuracy, misses the 0.75 macro-F1 gate. Next step undecided. |
+| [`front-end/`](front-end/README.md) | Deliverable 4 prototype. React + TypeScript + Vite, static JSON only. | 5 pages. Lint and build pass. |
+
+Outputs go to `exports/` (git-ignored). Raw downloads go to `data/raw/` (git-ignored). Python tools use the repo's `.venv/`.
+
+**Front-end in one paragraph.** Three pages use a 1,000-note sample. Two pages use aggregate counts for the July 14 to 20, 2026 week. Never mix the two data sets. Run it with `cd front-end && npm install && npm run dev`. Each `front-end/src/` folder has its own README.
 
 ---
 
@@ -52,6 +92,8 @@ BigQuery: birdwatch2025.{bronze, silver, gold}
         ▼
 Power BI semantic model (connects to gold.* tables and v_* views)
 ```
+
+As of 2026-11-24 only the top half runs (download to GCS). The loader, BigQuery and Power BI steps do not exist. See [Current Status](#current-status).
 
 ---
 
@@ -154,11 +196,11 @@ Lessons from the July 2026 code review (`CODE_REVIEW.md`), all implemented:
 
 ### `services/download-birdwatch-daily/`
 
-Cloud Function, 8 AM ET daily (scheduler `birdwatch-daily-download`). Probes X's CDN for that day's shards and streams them to GCS. **Intentionally unchanged by recent work.**
+Cloud Function, 8 AM ET daily (scheduler `birdwatch-daily-download`). Probes X's CDN for that day's shards and streams them to GCS. **Intentionally unchanged by recent work.** Deployed and running.
 
 ### `services/load-birdwatch-to-bigquery/`
 
-Cloud Function (gen2, 4 vCPU / 4 GB / 60 min / max 1 instance), 2 PM ET daily (scheduler `birdwatch-daily-load`).
+Cloud Function (gen2, 4 vCPU / 4 GB / 60 min / max 1 instance), 2 PM ET daily (scheduler `birdwatch-daily-load`). **Deleted; found gone on 2026-09-27 in both regions.** The code is still the source of truth for column lists and SCD2 rules; `local/common.py` reads them from here.
 
 | File | Purpose |
 |---|---|
@@ -177,10 +219,10 @@ Cloud Function (gen2, 4 vCPU / 4 GB / 60 min / max 1 instance), 2 PM ET daily (s
 |---|---|
 | `gcs_temp_lifecycle.json` | Bucket lifecycle rule: delete `_temp/**` after 1 day (applied). |
 | `backfill_bronze_via_function.sh` | Drives Bronze backfill *through the Cloud Function* so terabytes of shard data stay inside GCP. Resumable (skips dates already logged 200), patient retries on 429/timeouts. |
+| `backfill_gold_via_function.sh` | Drives the Gold replay through the function, one date at a time, strictly in order. Halts on the first failure. |
+| `zip_scan_and_salvage.py` | Finds truncated ZIPs in the bucket and rebuilds them from the recoverable rows. Originals go to `corrupt/` first. |
 
-### `front-end/`
-
-React + TypeScript + Vite research dashboard (Phase 2 Deliverable 4 prototype). Reads static JSON from `front-end/public/` — no backend, no BigQuery. Five pages: three on a 1,000-note sample and two on aggregate counts for the July 14–20, 2026 week; the two data sets are never mixed. Run with `cd front-end && npm install && npm run dev`. See [`front-end/README.md`](front-end/README.md); each `front-end/src/` folder has its own README.
+Phase 2 folders (`local/`, `classification/`, `front-end/`) are described in [Phase 2: Local Work](#phase-2-local-work).
 
 ---
 
@@ -256,6 +298,8 @@ WHERE is_current GROUP BY participant_id HAVING COUNT(*) > 1;
 
 ## Querying: Worked Examples
 
+These need a rebuilt warehouse. For one week, Gold-shaped Parquet versions of the core tables sit in `exports/week_2026-07-14_2026-07-20/`. Query them with DuckDB (see [`local/README.md`](local/README.md)).
+
 **AI vs Human note production (current notes):**
 
 ```sql
@@ -305,7 +349,7 @@ SELECT * FROM `birdwatch2025.silver.notes_at`(DATE '2026-07-01') LIMIT 100;
 
 ## Historical Backfill
 
-The bucket holds daily snapshots back to **January 1, 2026** (~180 prefixes). Data dates **2026-06-30 → present** are loaded and verified; the January-onward replay is pending.
+**Outcome.** The full replay finished on 2026-07-23. Gold covered data dates 2026-01-01 to 2026-07-20: 2.9M notes, 1.5M users, 182.9M `fact_ratings` rows and 458.8M status snapshots, with 0 duplicate current rows. Twenty-one data dates were skipped for missing or partial source files (see [Current Status](#current-status)). That warehouse was deleted on 2026-11-03. The steps below are the recipe for a rebuild. The pre-run checklist was all done in July: the loader ran in `northamerica-northeast1`, old-format `batSignals` went to `bronze.note_requests_legacy`, and Gold was truncated before the replay.
 
 **Why order matters:** SCD2 history is built by diffing consecutive snapshots against warehouse state. Bronze loads are order-independent; Gold must be strictly chronological. Hence two phases:
 
@@ -318,7 +362,7 @@ bash infra/backfill_bronze_via_function.sh dates.txt results.tsv 6
 python backfill.py 2026-01-01 2026-07-06 --gold-only
 ```
 
-**Before running the full backfill:**
+**Before running a full backfill:**
 
 1. **Co-locate the loader with the bucket.** Deploy a copy of the function in `northamerica-northeast1` — cross-region streaming measured ~6× slower during the July 2026 subset test and dominates wall-clock time.
 2. **Decide on old-format `batSignals`.** January files use a per-request schema (`userId, tweetId, createdAtMillis, sourceLink`) instead of the current per-tweet one; the loader refuses them by design. Options: a second Bronze table, a mapping, or skipping the category for early dates.

@@ -4,17 +4,23 @@ Context for Claude sessions working in this repo. Read this before touching code
 
 ## What this project is
 
-A BigQuery data warehouse of [X Community Notes](https://communitynotes.x.com/) public data for an academic research team (PI, Co-PI, PhD student, 2 RAs — **none are engineers**; they consume data through Power BI). The core research signal is `creator_type` (`'AI'` vs `'Human'` note authorship), derived from `user_enrollment.enrollmentState = 'apiEarnedIn'` and versioned with SCD2.
+A data platform for [X Community Notes](https://communitynotes.x.com/) public data, built for an academic research team (PI, Co-PI, PhD student, 2 RAs; **none are engineers**). The core research signal is `creator_type` (`'AI'` vs `'Human'` note authorship), derived from `user_enrollment.enrollmentState = 'apiEarnedIn'` and versioned with SCD2.
 
-- **GCP project:** `birdwatch2025` · BigQuery datasets `bronze`/`silver`/`gold`/`gold_mock`/`gold_test` in `us-central1`
-- **GCS bucket:** `gs://birdwatch_raw_data/` — in `northamerica-northeast1` (same region as the primary loader; see Architecture)
-- **Docs:** `README.md` (architecture + operations), `sql/README.md` (full column-level schema reference), `schema.mermaid` (Gold ERD), `CODE_REVIEW.md` (the 2026-07 review that drove the current design)
+Phase 1 (to 2026-07) built a BigQuery medallion warehouse. **That warehouse was deleted on 2026-11-03 and not restored.** Phase 2 (Nov 2026) runs locally from the raw ZIPs: see "Current state" and "Phase 2" below before assuming anything on GCP exists. Power BI was planned but never built.
 
-## Architecture in one paragraph
+- **GCP project:** `birdwatch2025`. BigQuery datasets: none left (were `bronze`/`silver`/`gold`/`gold_mock`/`gold_test` in `us-central1`)
+- **GCS bucket:** `gs://birdwatch_raw_data/` in `northamerica-northeast1`. Intact and still growing.
+- **Docs:** `README.md` (status, Phase 2 map, Phase 1 architecture + operations), `local/README.md`, `classification/{language,topic}/README.md`, `front-end/README.md`, `sql/README.md` (column-level schema reference), `schema.mermaid` (Gold ERD), `CODE_REVIEW.md` (the 2026-07 review that drove the Phase 1 design)
+- **Phase 2 scope (master doc):** `Documents/Phase2_Revised_Scope_and_Approach.md`. `Documents/` is git-ignored, local only.
+- **Writing style:** prose deliverables and docs follow `styling-guide.md` (short sentences, active voice, **no em-dashes**).
 
-Two HTTP Cloud Functions. `download-birdwatch-daily` (in `us-central1`, Scheduler: 8 AM ET) streams X's daily ZIP snapshots into GCS. `load-birdwatch-to-bigquery` (primary deployment in **`northamerica-northeast1`**, co-located with the bucket; Scheduler: `birdwatch-daily-load`, 2 PM ET) loads them through a medallion warehouse: **Bronze** (append-only STRING tables partitioned by `_data_date`), **Silver** (table functions `silver.<name>_at(DATE)` materialized per run into `silver.wrk_*` tables), **Gold** (SCD2 `dim_notes`/`dim_users` + 3 facts + 6 BI views + `pipeline_log`).
+## Architecture in one paragraph (Phase 1 design)
+
+Only the download half exists today. Two HTTP Cloud Functions. `download-birdwatch-daily` (in `us-central1`, Scheduler: 8 AM ET) streams X's daily ZIP snapshots into GCS. `load-birdwatch-to-bigquery` (primary deployment in **`northamerica-northeast1`**, co-located with the bucket; Scheduler: `birdwatch-daily-load`, 2 PM ET) loads them through a medallion warehouse: **Bronze** (append-only STRING tables partitioned by `_data_date`), **Silver** (table functions `silver.<name>_at(DATE)` materialized per run into `silver.wrk_*` tables), **Gold** (SCD2 `dim_notes`/`dim_users` + 3 facts + 6 BI views + `pipeline_log`).
 
 ## Non-negotiable design decisions (do not regress these)
+
+They bind any rebuild of the BigQuery pipeline. `local/` follows 3, 5, 6 and 7 in DuckDB and reuses the Silver dedup logic straight from `sql/02_silver.sql`.
 
 1. **The pipeline never reads the `silver.*` views.** The views filter to `MAX(_data_date)`, which BigQuery cannot partition-prune (full-table scan) and which breaks backfill correctness. The pipeline calls `silver.py::materialize_silver(data_date)` to build `silver.wrk_*` from the TVFs with a **literal date** (TVFs are inlined → prunes to one partition). The views exist only for ad-hoc human exploration.
 2. **SCD2 runs as one transactional script job per dimension** (`scd2.py`): temp `src` table → `BEGIN TRANSACTION` → close changed (MERGE) → mark deleted (UPDATE) → insert a current row wherever one is missing → `COMMIT`. A crash can never strand a record without a current row. The "insert where missing" step also resurrects previously deleted keys.
@@ -31,13 +37,50 @@ Two HTTP Cloud Functions. `download-birdwatch-daily` (in `us-central1`, Schedule
 
 The user has explicitly and repeatedly instructed: **do not modify `services/download-birdwatch-daily/`** (code or its scheduler). It still writes legacy `MMDD-MMDD-` blob names; the loader's `ingest.py` handles both that and `YYYYMMDD-YYYYMMDD-` and compares prefixes as real dates (year-boundary safe). Known accepted risk: MMDD names collide/overwrite after 12 months.
 
+## Current state (checked live 2026-11-24)
+
+- **Running:** `download-birdwatch-daily` (redeployed unchanged 2026-10-21) and scheduler `birdwatch-daily-download`. The bucket holds daily snapshots for data dates 2025-12-29 to 2026-11-21 at the root, plus 160 snapshots for 2025-07-11 to 2025-12-28 under `2025/`.
+- **Gone:** the loader function (both regions, found deleted 2026-09-27) and every BigQuery dataset (deleted 2026-11-03 by a project owner; UNDROP window closed). Gold SCD2 history and `pipeline_log` are lost for good. Scheduler `birdwatch-daily-load` is PAUSED and points at nothing.
+- **Left over:** VM `backfill-driver` is still RUNNING and no longer needed. Ask the user before stopping or deleting it.
+- **GCP state changes without notice.** Re-check with `gcloud functions list`, `bq ls` and `gcloud storage ls` before acting.
+- **Raw data gaps (permanent; X's CDN keeps ~7 days).** No blobs for 2026 data dates 01-09, 02-07..02-09, 04-30, 05-01, 05-07, 05-08, 05-15, 05-16, 08-24..08-28, 09-07..10-11, 10-22, 10-23, 10-25, 11-03. Partial categories on 01-27, 01-28, 01-31, 02-01, 02-02, 02-04, 02-06, 02-10, 03-20, 05-20, 05-22. Files are cumulative, so any one good snapshot still holds every note back to 2021.
+- **What Phase 1 Gold held before deletion** (useful for sanity checks): data dates 2026-01-01 to 2026-07-20, 2.9M notes, 1.5M users, 182.9M `fact_ratings`, 458.8M `fact_note_status_snapshots`, 0 duplicate `is_current`.
+
+## Phase 2 (Nov 2026): local work, no GCP compute
+
+Four deliverables, due end of November 2026. All run on a laptop with the repo's `.venv/`. Outputs go to `exports/` and raw downloads to `data/raw/` (both git-ignored).
+
+- **`local/`**: DuckDB rebuild from raw ZIPs. `build_week.py` makes the Gold-shaped week export `exports/week_2026-07-14_2026-07-20/`; `build_corpus.py` makes `exports/corpus_2026-11-04/notes_corpus.parquet` (3,288,947 notes). `common.py` reads `EXPECTED_HEADERS` and SCD2 tracked columns from the loader with `ast` and transpiles `sql/02_silver.sql` with `sqlglot`. Do not copy those lists into `local/`.
+- **`classification/language/`** (Deliverable 1): lingua + fastText + langdetect vote. Run on the week and the full corpus (2026-11-20). Fresh blind review: 99.3% weighted accuracy. Known weak spots (`arz` vs `ar`, short Japanese notes going to `und`) are open decisions for the user.
+- **`classification/topic/`** (Deliverable 2): e5-base embeddings + logistic regression, 11 topics + `other` + `unclear` (taxonomy v2.1, not yet PI-reviewed). Run on the week only. 70.5% accuracy, macro-F1 0.651, misses the 0.75 gate. How to fix it is an open decision for the user/PI; do not pick one unasked.
+- **Deliverable 3** (agent methodology doc) and **Deliverable 4** (React app) are owned by Tala. `front-end/` is the current Deliverable 4 prototype.
+- **No human validation step.** Classification must run end to end without RAs checking labels. Use blind Claude Code reviews instead, and label them as model-made.
+
 ## Front-end (`front-end/`)
 
-- React + TS + Vite dashboard, static JSON only (`front-end/public/`) — no backend, no BigQuery. Start at `front-end/README.md`; every `front-end/src/` folder has a README.
+- React + TS + Vite dashboard, static JSON only (`front-end/public/`). No backend, no BigQuery. Start at `front-end/README.md`; every `front-end/src/` folder has a README.
 - **Two data paths that must never be mixed:** pages 1–3 use a 1,000-note sample via `useCommunityNotes`; pages 4–5 (AI vs. Human, Language & Topic) load their own July 14–20 aggregate files and validate totals on load.
 - `npm run lint` (tsc) and `npm run build` must pass. `front-end/node_modules/` and `dist/` are git-ignored.
 
 ## Key commands
+
+Phase 2 (local; run from the repo root):
+
+```bash
+# Raw ZIPs for one day -> data/raw/<MMDD_download>-<MMDD_data>/
+gcloud storage cp 'gs://birdwatch_raw_data/0716-0713-*' data/raw/0716-0713/
+.venv/bin/python local/build_week.py --start 2026-07-14 --end 2026-07-20
+.venv/bin/python local/build_corpus.py --date 2026-11-04
+
+.venv/bin/python -m unittest discover -s classification/language/tests
+.venv/bin/python -m unittest discover -s classification/topic/tests
+.venv/bin/python classification/language/classify.py [--input <parquet>]   # default: the week
+.venv/bin/python classification/topic/classify.py [--input <parquet>]      # corpus: ~3 h of embedding
+
+cd front-end && npm install && npm run lint && npm run build && npm run dev   # http://localhost:3000
+```
+
+Phase 1 (only for a rebuild; none of these targets exist now):
 
 ```bash
 # Deploy the loader — PRIMARY: northamerica-northeast1 (co-located with bucket, 6× faster)
@@ -63,15 +106,12 @@ bash infra/backfill_bronze_via_function.sh <dates_file> <results_log> [parallel=
 bash infra/backfill_gold_via_function.sh <dates_file> <results_log>                   # Gold: STRICTLY serial
 ```
 
-## Current data state (as of 2026-07-23)
+## Lessons from the Phase 1 backfill (for any rebuild)
 
-- **Full backfill complete:** Gold covers data dates **2026-01-01 → 2026-07-20** (Bronze + Gold). Validation clean: 0 duplicate `is_current`, 0 real broken SCD2 chains, 166 SUCCESS in pipeline_log, 182.9M `fact_ratings`, 458.8M `fact_note_status_snapshots`.
-- **Gold dim coverage:** 2.9M distinct notes, 1.5M distinct users; SCD2 version history from 2026-01-01. The 402/19 "broken chains" in dim_notes/dim_users are all legitimate deletion→resurrection gaps (`is_deleted=TRUE` before the gap).
-- **21 data dates excluded from Gold** (no source blobs or missing categories): no-blob dates 01-09, 02-07, 02-08, 02-09, 04-30, 05-01, 05-07, 05-08, 05-15, 05-16; partial-category dates 01-27, 01-28, 01-31, 02-01, 02-02, 02-04, 02-06, 02-10, 03-20, 05-20, 05-22. SCD2 spans these as unchanged intervals — correct.
-- **`gold_test` dataset** = snapshot of the original 7-day subset (data dates 2026-06-30 → 2026-07-06) taken before truncation. Safe to drop once the full backfill is validated.
-- **`bronze.note_requests_legacy`** = early-2026 batSignals data in the legacy 4-column schema (`userId, tweetId, createdAtMillis, sourceLink`). Modern batSignals loads into `bronze.note_requests`. The Gold `fact_note_requests` table currently only covers the modern schema dates.
-- **Bronze duplicates (non-blocking):** Due to orphaned-request race conditions during the Bronze backfill, the ratings table has ~26B extra rows. Silver TVFs deduplicate by natural key so Gold is correct. Bronze cleanup is deferred.
-- **Scheduler** (`birdwatch-daily-load`, 2 PM ET): repointed to NE function, ready to re-enable. Daily runs pick up the latest available GCS prefix automatically (no hardcoded date).
+- SCD2 spans skipped dates as unchanged intervals. That is correct. "Broken chains" after a skipped date are legitimate when the row before the gap has `is_deleted=TRUE` (deletion then resurrection).
+- `batSignals` has had 4 schemas. The legacy 4-column one (`userId, tweetId, createdAtMillis, sourceLink`, data dates up to 2026-01-06) went to a separate `bronze.note_requests_legacy`; Gold `fact_note_requests` covered only the modern schema.
+- Parallel Bronze fan-out plus client retries left orphaned requests that loaded shards twice (~26B extra ratings rows). Silver dedup by natural key kept Gold correct. Prefer fewer parallel requests over relying on that.
+- 11 truncated ratings ZIPs were salvaged with `infra/zip_scan_and_salvage.py`; originals are under `corrupt/` in the bucket.
 
 ## Gotchas learned the hard way
 
@@ -85,3 +125,7 @@ bash infra/backfill_gold_via_function.sh <dates_file> <results_log>             
 - `EXPECTED_HEADERS` in `ingest.py` is the single source of truth for source columns; `bronze.py` imports it. Don't duplicate column lists.
 - `pipeline_log.run_id` is a STRING uuid; statuses are `SUCCESS` / `SUCCESS_BRONZE` / `FAILED`. Log writes use INSERT DML, never the streaming API.
 - No pandas anywhere in the loader — keep `requirements.txt` at 3 packages.
+- **`ingest.py` would reject current `noteStatusHistory` files.** X appended `timestampMillisAbovePcrhThreshold` after July 2026, and the strict header check hard-fails on unknown columns. `local/common.py` accepts new trailing columns. A redeployed loader needs `EXPECTED_HEADERS` updated first.
+- Classification outputs key on (`note_id`, `summary_md5`), never `note_id` alone. Note text can change between versions.
+- `fasttext` / `fasttext-numpy2` have no Python 3.13 arm64 wheel; the language code uses `fasttext-predict`.
+- `classification/topic/label_claude.py` calls `claude -p` from inside a Claude Code session. That only works because it strips the `CLAUDECODE` / `CLAUDE_CODE_*` / `CLAUDE_PID` env vars; keep that if you edit it. It stops cleanly at the subscription usage limit and resumes on rerun.

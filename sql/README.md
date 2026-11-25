@@ -1,5 +1,7 @@
 # SQL — Schema Reference
 
+> **Status (2026-11-24):** these datasets no longer exist in BigQuery. They were deleted on 2026-11-03. The DDL here is the reference for a rebuild. `local/common.py` still runs the Silver table functions in `02_silver.sql` (transpiled to DuckDB), so edits to that file change the local exports too.
+
 All BigQuery DDL and view definitions for the pipeline, organized by medallion layer. Run the files in order (01 → 05) when setting up a fresh environment; 06 is an optional mock dataset.
 
 ```
