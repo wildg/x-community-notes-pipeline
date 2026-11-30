@@ -244,4 +244,3 @@ classification/language/models/
 # Front-end (Vite) dependencies and build output
 front-end/node_modules/
 front-end/dist/
-front-end/public/data/notes_recent/

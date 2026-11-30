@@ -23,7 +23,7 @@ npm run build      # production build into dist/
 npm run preview    # serve dist/ locally
 ```
 
-`node_modules/`, `dist/` and `public/data/notes_recent/` are git-ignored at the repo root. The three aggregate JSON files are committed, so the Overview, AI vs. Human and Language & Topics pages work from a fresh clone. Explore Notes and Top Tweets need the build script, because their note files (about 74 MB) are not in git. Without them those two pages show a "run the build script" message.
+`node_modules/` and `dist/` are git-ignored at the repo root. Every file in `public/data/` is committed, including the 30-day note files (about 74 MB), so all five pages work from a fresh clone with just `npm install && npm run dev`. Rerun the build script only when the exports change, and commit the result only when the data really changes: each committed rebuild adds about 29 MB of compressed git history. If a page shows a "run the build script" message, a data file is missing.
 
 ## Pages
 
@@ -78,8 +78,8 @@ The aggregate files use a columnar format: `{"meta": {...}, "columns": [...], "r
 | `corpus_overview.json` | `date, creatorType, classification, status, count`. `status` is `NO_STATUS` for notes missing from status history. `classification` is `UNKNOWN` for the 2 source rows without one. | 12,502 rows, 1.0 MB | committed |
 | `corpus_language.json` | `date, creatorType, lang, count` | 37,170 rows, 1.1 MB | committed |
 | `week_topics.json` | `{totalNotes, periodStart, periodEnd, topicLabelsProvisional: true, topicNames, counts[{date, creatorType, language, topic, count}]}` | 1,492 rows, 0.1 MB | committed |
-| `notes_recent/index.json` | `meta`, `columns` and the shard list `[{file, rows}]` | tiny | ignored |
-| `notes_recent/YYYY-MM.json` | `{columns, rows}`: `noteId, tweetId, createdAt, date, classification, summary, creatorType, currentStatus, lang`. IDs are strings (they exceed JS safe integers). No author IDs. | 74 MB total | ignored |
+| `notes_recent/index.json` | `meta`, `columns` and the shard list `[{file, rows}]` | tiny | committed |
+| `notes_recent/YYYY-MM.json` | `{columns, rows}`: `noteId, tweetId, createdAt, date, classification, summary, creatorType, currentStatus, lang`. IDs are strings (they exceed JS safe integers). No author IDs. | 74 MB total (`2026-10.json` is 63.5 MB, over GitHub's 50 MB warning size) | committed |
 
 ### Where the data comes from
 

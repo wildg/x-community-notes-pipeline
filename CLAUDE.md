@@ -60,9 +60,9 @@ Four deliverables, due end of November 2026. All run on a laptop with the repo's
 
 - React + TS + Vite dashboard, static JSON only (`front-end/public/data/`). No backend, no BigQuery. Start at `front-end/README.md`; every `front-end/src/` folder has a README.
 - **Data comes from `local/build_dashboard_data.py`** (reads `exports/`, ~3 s, checks every total against its source). Do not hand-edit the JSON.
-- **Corpus data:** Overview, AI vs. Human and the language charts use full-corpus aggregates (`corpus_overview.json`, `corpus_language.json`). Explore Notes and Top Tweets use every note from the last 30 days of the same snapshot (`notes_recent/`, ~74 MB, git-ignored, loaded only when those pages open).
+- **Corpus data:** Overview, AI vs. Human and the language charts use full-corpus aggregates (`corpus_overview.json`, `corpus_language.json`). Explore Notes and Top Tweets use every note from the last 30 days of the same snapshot (`notes_recent/`, ~74 MB, committed, loaded only when those pages open). Commit a rebuild only when the data really changes; each one adds ~29 MB to git history.
 - **Week data:** the topic section uses `week_topics.json` (July 14–20 week), because topics have only been run there. Never add or compare its counts with corpus counts.
-- `npm run lint` (tsc) and `npm run build` must pass. `front-end/node_modules/`, `dist/` and `public/data/notes_recent/` are git-ignored.
+- `npm run lint` (tsc) and `npm run build` must pass. `front-end/node_modules/` and `dist/` are git-ignored.
 
 ## Key commands
 
