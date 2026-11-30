@@ -5,6 +5,9 @@ interface SampleDisclosureBannerProps {
   filteredCount: number;
   isFiltered: boolean;
   disclaimer: string;
+  heading?: string;
+  /** Text after the count when no filter is active, e.g. "sample notes loaded". */
+  loadedLabel?: string;
 }
 
 export function SampleDisclosureBanner({
@@ -12,6 +15,8 @@ export function SampleDisclosureBanner({
   filteredCount,
   isFiltered,
   disclaimer,
+  heading = 'Limited Public Sample',
+  loadedLabel = 'sample notes loaded',
 }: SampleDisclosureBannerProps) {
   return (
     <div
@@ -22,7 +27,7 @@ export function SampleDisclosureBanner({
       <div className="flex items-start sm:items-center gap-2.5">
         <Info className="h-4 w-4 text-navy-700 shrink-0 mt-0.5 sm:mt-0" />
         <p className="leading-relaxed">
-          <span className="font-semibold">Limited Public Sample: </span>
+          <span className="font-semibold">{heading}: </span>
           {disclaimer}
         </p>
       </div>
@@ -30,7 +35,7 @@ export function SampleDisclosureBanner({
         <div className="font-mono text-[11px] font-medium text-navy-800 whitespace-nowrap shrink-0 tabular-nums pl-6 sm:pl-0">
           {isFiltered
             ? `${filteredCount.toLocaleString()} / ${totalRecords.toLocaleString()} notes active`
-            : `${totalRecords.toLocaleString()} sample notes loaded`}
+            : `${totalRecords.toLocaleString()} ${loadedLabel}`}
         </div>
       )}
     </div>

@@ -7,16 +7,20 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { DatasetBounds, DatasetDescriptor } from '../../types/communityNotes';
-
 export type ActiveView = 'overview' | 'explore' | 'top-tweets' | 'ai-human' | 'language-topic';
+
+/** What the active page is showing. App.tsx builds one per view. */
+export interface DatasetScope {
+  title: string;
+  size: string;
+  span: string;
+  note: string;
+}
 
 interface SidebarProps {
   activeView: ActiveView;
   onSelectView: (view: ActiveView) => void;
-  descriptor: DatasetDescriptor;
-  bounds: DatasetBounds;
-  isLoading: boolean;
+  scope: DatasetScope;
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
@@ -24,9 +28,7 @@ interface SidebarProps {
 export function Sidebar({
   activeView,
   onSelectView,
-  descriptor,
-  bounds,
-  isLoading,
+  scope,
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
@@ -39,31 +41,31 @@ export function Sidebar({
     {
       id: 'overview',
       label: 'Overview',
-      description: 'Summary metrics & trends',
+      description: 'Full corpus metrics & trends',
       icon: LayoutDashboard,
     },
     {
       id: 'explore',
       label: 'Explore Notes',
-      description: 'Search, filter & export',
+      description: 'Last 30 days: search & export',
       icon: TableProperties,
     },
     {
       id: 'top-tweets',
       label: 'Top Tweets',
-      description: 'Most annotated tweets',
+      description: 'Most annotated tweets, last 30 days',
       icon: BarChart3,
     },
     {
       id: 'ai-human',
       label: 'AI vs. Human Analysis',
-      description: 'Seven-day research sample',
+      description: 'Full corpus comparison',
       icon: Users,
     },
     {
       id: 'language-topic',
       label: 'Language & Topic Analysis',
-      description: 'Detected languages & provisional topics',
+      description: 'Corpus languages, week topics',
       icon: Languages,
     },
   ];
@@ -176,34 +178,22 @@ export function Sidebar({
           <Database className="h-3.5 w-3.5 text-navy-700 shrink-0" />
           <span>Dataset Scope</span>
         </div>
-        <p className="mt-1.5 text-xs font-medium text-slate-700">
-          {activeView === 'ai-human' || activeView === 'language-topic' ? 'July 14–20, 2026 Research Extract' : descriptor.title}
-        </p>
+        <p className="mt-1.5 text-xs font-medium text-slate-700">{scope.title}</p>
         <dl className="mt-2.5 space-y-1.5 text-xs border-t border-slate-200 pt-2.5">
           <div className="flex items-center justify-between gap-2">
-            <dt className="text-slate-500">Sample size</dt>
-            <dd className="font-mono font-medium text-slate-900 tabular-nums">
-              {activeView === 'ai-human' || activeView === 'language-topic' ? 'Aggregate counts' : isLoading ? '—' : `${bounds.totalRecords.toLocaleString()} notes`}
-            </dd>
+            <dt className="text-slate-500">Notes</dt>
+            <dd className="font-mono font-medium text-slate-900 tabular-nums">{scope.size}</dd>
           </div>
           <div className="flex items-center justify-between gap-2">
             <dt className="text-slate-500">Date span</dt>
-            <dd className="font-mono text-[11px] text-slate-700 tabular-nums">
-              {activeView === 'ai-human' || activeView === 'language-topic' ? 'See research analysis page' : isLoading || !bounds.minDate
-                ? '—'
-                : `${bounds.minDate} – ${bounds.maxDate}`}
-            </dd>
+            <dd className="font-mono text-[11px] text-slate-700 tabular-nums">{scope.span}</dd>
           </div>
           <div className="flex items-center justify-between gap-2">
             <dt className="text-slate-500">Source</dt>
             <dd className="text-slate-700 font-medium">Local JSON</dd>
           </div>
         </dl>
-        <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
-          {activeView === 'ai-human' || activeView === 'language-topic'
-            ? 'Aggregated summary from a separate seven-day research extract; not mixed with the 1,000-note detail dataset.'
-            : 'Limited sample of public Community Notes data. Metrics apply strictly to this sample and not the entire corpus.'}
-        </p>
+        <p className="mt-3 text-[11px] leading-relaxed text-slate-500">{scope.note}</p>
       </div>
     </div>
   );

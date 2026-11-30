@@ -10,13 +10,16 @@ import {
   Download,
   Eye,
 } from 'lucide-react';
+import { triggerCsvDownload } from '../../services/notesDataService';
 import {
   formatClassificationLabel,
-  triggerCsvDownload,
-} from '../../services/notesDataService';
+  formatStatusLabel,
+  languageName,
+} from '../../services/labels';
 import {
   ClassificationFilter,
   CommunityNote,
+  CreatorFilter,
   DatasetBounds,
   DatasetDescriptor,
   NoteFilterState,
@@ -39,6 +42,7 @@ interface ExploreNotesPageProps {
   onStartDateChange: (value: string) => void;
   onEndDateChange: (value: string) => void;
   onClassificationChange: (value: ClassificationFilter) => void;
+  onCreatorTypeChange: (value: CreatorFilter) => void;
   onSearchChange: (value: string) => void;
   onResetFilters: () => void;
 }
@@ -55,6 +59,7 @@ export function ExploreNotesPage({
   onStartDateChange,
   onEndDateChange,
   onClassificationChange,
+  onCreatorTypeChange,
   onSearchChange,
   onResetFilters,
 }: ExploreNotesPageProps) {
@@ -98,12 +103,17 @@ export function ExploreNotesPage({
     { field: 'tweetId', label: 'Tweet ID', widthClass: 'w-[175px]' },
     { field: 'createdAt', label: 'Creation Date', widthClass: 'w-[130px]' },
     { field: 'classification', label: 'Classification', widthClass: 'w-[190px]' },
+    { field: 'creatorType', label: 'Creator', widthClass: 'w-[90px]' },
+    { field: 'lang', label: 'Lang', widthClass: 'w-[70px]' },
+    { field: 'currentStatus', label: 'Status', widthClass: 'w-[150px]' },
     { field: 'summary', label: 'Note Summary', widthClass: 'min-w-[300px]' },
   ];
 
   return (
     <div className="space-y-5">
       <SampleDisclosureBanner
+        heading="Recent notes"
+        loadedLabel="notes loaded"
         totalRecords={bounds.totalRecords}
         filteredCount={notes.length}
         isFiltered={hasActiveFilters}
@@ -117,6 +127,7 @@ export function ExploreNotesPage({
         onStartDateChange={onStartDateChange}
         onEndDateChange={onEndDateChange}
         onClassificationChange={onClassificationChange}
+        onCreatorTypeChange={onCreatorTypeChange}
         onSearchChange={onSearchChange}
         onReset={onResetFilters}
         showSearch
@@ -142,7 +153,7 @@ export function ExploreNotesPage({
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-200 px-4 py-3 bg-slate-50/70 text-xs text-slate-600">
           <div className="tabular-nums">
             {isLoading ? (
-              <span>Loading sample notes...</span>
+              <span>Loading recent notes (about 70 MB on the first visit)...</span>
             ) : notes.length === 0 ? (
               <span>No notes match the current filter criteria.</span>
             ) : (
@@ -278,6 +289,24 @@ export function ExploreNotesPage({
                             {formatClassificationLabel(note.classification)}
                           </span>
                         </span>
+                      </td>
+                      <td className="px-4 py-3 align-top whitespace-nowrap">
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+                            note.creatorType === 'AI' ? 'bg-teal-50 text-teal-800' : 'bg-blue-50 text-blue-800'
+                          }`}
+                        >
+                          {note.creatorType}
+                        </span>
+                      </td>
+                      <td
+                        className="px-4 py-3 font-mono text-[12px] text-slate-700 align-top whitespace-nowrap"
+                        title={languageName(note.lang)}
+                      >
+                        {note.lang}
+                      </td>
+                      <td className="px-4 py-3 text-[12px] text-slate-700 align-top whitespace-nowrap">
+                        {formatStatusLabel(note.currentStatus)}
                       </td>
                       <td className="px-4 py-3 text-[13px] text-slate-700 align-top leading-relaxed">
                         <p className="line-clamp-2">{note.decodedSummary}</p>

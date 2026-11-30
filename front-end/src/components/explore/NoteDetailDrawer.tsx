@@ -7,10 +7,12 @@ import {
   ExternalLink,
   X,
 } from 'lucide-react';
+import { formatUtcTimestamp } from '../../services/notesDataService';
 import {
   formatClassificationLabel,
-  formatUtcTimestamp,
-} from '../../services/notesDataService';
+  formatLanguageLabel,
+  formatStatusLabel,
+} from '../../services/labels';
 import { CommunityNote } from '../../types/communityNotes';
 
 interface NoteDetailDrawerProps {
@@ -141,6 +143,21 @@ export function NoteDetailDrawer({ note, onClose }: NoteDetailDrawerProps) {
                 )}
               </dd>
             </div>
+
+            <div>
+              <dt className="font-semibold text-slate-500">Creator Type</dt>
+              <dd className="mt-1 font-semibold text-slate-900">{note.creatorType}</dd>
+            </div>
+
+            <div>
+              <dt className="font-semibold text-slate-500">Detected Language</dt>
+              <dd className="mt-1 text-slate-900">{formatLanguageLabel(note.lang)}</dd>
+            </div>
+
+            <div>
+              <dt className="font-semibold text-slate-500">Status (snapshot date)</dt>
+              <dd className="mt-1 text-slate-900">{formatStatusLabel(note.currentStatus)}</dd>
+            </div>
           </dl>
 
           {/* Summary Text */}
@@ -200,18 +217,19 @@ export function NoteDetailDrawer({ note, onClose }: NoteDetailDrawerProps) {
             )}
           </div>
 
-          {/* Raw Classification Enum & Author Hash Reference */}
+          {/* Raw values */}
           <div className="border-t border-slate-200 pt-4 text-xs text-slate-500 space-y-1.5">
             <div className="flex items-center justify-between gap-4">
               <span>Raw classification value</span>
               <span className="font-mono text-slate-700">{note.classification}</span>
             </div>
             <div className="flex items-center justify-between gap-4">
-              <span>Author hash (anonymized)</span>
-              <span className="font-mono text-slate-700 truncate max-w-[260px]">
-                {note.authorId}
-              </span>
+              <span>Raw status value</span>
+              <span className="font-mono text-slate-700">{note.currentStatus ?? 'NULL'}</span>
             </div>
+            <p className="pt-1">
+              Creator type is the author's enrollment on the corpus snapshot date, not at the time of writing.
+            </p>
           </div>
         </div>
       </div>

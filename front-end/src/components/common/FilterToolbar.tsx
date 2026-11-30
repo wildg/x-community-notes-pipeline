@@ -1,6 +1,7 @@
 import { RotateCcw, Search, X } from 'lucide-react';
 import {
   ClassificationFilter,
+  CreatorFilter,
   DatasetBounds,
   NoteFilterState,
 } from '../../types/communityNotes';
@@ -13,6 +14,7 @@ interface FilterToolbarProps {
   onEndDateChange: (value: string) => void;
   onClassificationChange: (value: ClassificationFilter) => void;
   onSearchChange?: (value: string) => void;
+  onCreatorTypeChange?: (value: CreatorFilter) => void;
   onReset: () => void;
   showSearch?: boolean;
   rightSlot?: React.ReactNode;
@@ -26,6 +28,7 @@ export function FilterToolbar({
   onEndDateChange,
   onClassificationChange,
   onSearchChange,
+  onCreatorTypeChange,
   onReset,
   showSearch = false,
   rightSlot,
@@ -68,7 +71,11 @@ export function FilterToolbar({
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-none">
+        <div
+          className={`grid grid-cols-1 gap-3 flex-none ${
+            onCreatorTypeChange ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
+          }`}
+        >
           <div>
             <label
               htmlFor="filter-start-date"
@@ -127,6 +134,27 @@ export function FilterToolbar({
               <option value="NOT_MISLEADING">Not Misleading</option>
             </select>
           </div>
+
+          {onCreatorTypeChange && (
+            <div>
+              <label
+                htmlFor="filter-creator-type"
+                className="block text-xs font-semibold text-slate-600 mb-1.5"
+              >
+                Creator Type
+              </label>
+              <select
+                id="filter-creator-type"
+                value={filters.creatorType}
+                onChange={(e) => onCreatorTypeChange(e.target.value as CreatorFilter)}
+                className="w-full h-9 rounded-md border border-slate-300 bg-white px-2.5 text-sm text-slate-900 focus:border-navy-700 focus:outline-none focus:ring-2 focus:ring-navy-700/15"
+              >
+                <option value="All">All Creators</option>
+                <option value="AI">AI</option>
+                <option value="Human">Human</option>
+              </select>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-2 lg:ml-auto shrink-0">

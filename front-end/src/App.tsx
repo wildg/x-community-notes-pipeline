@@ -1,17 +1,19 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Menu, RefreshCw } from 'lucide-react';
 import { ExploreNotesPage } from './components/explore/ExploreNotesPage';
-import { ActiveView, Sidebar } from './components/layout/Sidebar';
+import { ActiveView, DatasetScope, Sidebar } from './components/layout/Sidebar';
 import { OverviewPage } from './components/overview/OverviewPage';
 import { TopTweetsPage } from './components/top-tweets/TopTweetsPage';
 import { AiHumanPage } from './components/ai-human/AiHumanPage';
 import { LanguageTopicPage } from './components/language-topic/LanguageTopicPage';
 import { useCommunityNotes } from './hooks/useCommunityNotes';
+import { CorpusMeta, loadCorpusOverview } from './services/corpusAggregateService';
 
 export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
+  const usesRecentNotes = activeView === 'explore' || activeView === 'top-tweets';
   const {
     activeDescriptor,
     reload,
@@ -21,21 +23,44 @@ export default function App() {
     bounds,
     filters,
     hasActiveFilters,
-    granularity,
-    setGranularity,
     sortConfig,
     toggleSort,
     sortedFilteredNotes,
-    overviewMetrics,
-    classificationBreakdown,
-    timeSeries,
     updateStartDate,
     updateEndDate,
     updateClassification,
-    toggleClassification,
+    updateCreatorType,
     updateSearchQuery,
     resetFilters,
-  } = useCommunityNotes();
+  } = useCommunityNotes(usesRecentNotes);
+
+  // Corpus metadata for the sidebar. Same fetch the corpus pages use, so it is only made once.
+  const [corpusMeta, setCorpusMeta] = useState<CorpusMeta | null>(null);
+  useEffect(() => {
+    loadCorpusOverview()
+      .then((data) => setCorpusMeta(data.meta))
+      .catch(() => setCorpusMeta(null));
+  }, []);
+
+  const corpusScope: DatasetScope = {
+    title: corpusMeta ? `Full corpus, ${corpusMeta.snapshot_date} snapshot` : 'Full corpus',
+    size: corpusMeta ? corpusMeta.total_notes.toLocaleString() : '—',
+    span: corpusMeta ? `${corpusMeta.period_start} – ${corpusMeta.period_end}` : '—',
+    note: 'Every note in one snapshot. Status and AI/Human type are as of the snapshot date. Deleted notes are not included.',
+  };
+  const scope: DatasetScope = usesRecentNotes
+    ? {
+        title: activeDescriptor.title,
+        size: isLoading ? '—' : bounds.totalRecords.toLocaleString(),
+        span: isLoading || !bounds.minDate ? '—' : `${bounds.minDate} – ${bounds.maxDate}`,
+        note: 'Every note created in the last 30 days of the corpus snapshot. A subset of the full corpus, not a sample.',
+      }
+    : activeView === 'language-topic'
+      ? {
+          ...corpusScope,
+          note: 'Languages use the full corpus. Topics use the July 14–20, 2026 week only (provisional labels).',
+        }
+      : corpusScope;
 
   const viewTitle =
     activeView === 'overview'
@@ -47,21 +72,19 @@ export default function App() {
 
   const viewSubtitle =
     activeView === 'overview'
-      ? 'Creation volume, classification shares, and unique tweet coverage across the sample.'
+      ? 'Creation volume, AI share, classification and status across every note in the corpus.'
       : activeView === 'explore'
-        ? 'Search, filter, sort, inspect individual summaries, and export matching rows as CSV.'
-        : activeView === 'top-tweets' ? 'Sample tweets ranked by Community Note count, with date-window filtering, note inspection, and CSV export.'
-          : activeView === 'ai-human' ? 'Compare AI-labeled and Human-labeled Community Notes in the separate July 14–20 research extract.'
-          : 'Explore detected languages and provisional topics in the July 14–20 research sample.';
+        ? 'Search, filter, sort, inspect individual notes from the last 30 days, and export matching rows as CSV.'
+        : activeView === 'top-tweets' ? 'Tweets ranked by Community Note count over the last 30 days, with date-window filtering, note inspection, and CSV export.'
+          : activeView === 'ai-human' ? 'Compare AI-labeled and Human-labeled Community Notes across the full corpus.'
+          : 'Detected languages across the full corpus, and provisional topics for the July 14–20 week.';
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
       <Sidebar
         activeView={activeView}
         onSelectView={setActiveView}
-        descriptor={activeDescriptor}
-        bounds={bounds}
-        isLoading={isLoading}
+        scope={scope}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
@@ -171,13 +194,13 @@ export default function App() {
             {viewSubtitle}
           </p>
 
-          {activeView !== 'ai-human' && activeView !== 'language-topic' && error ? (
+          {usesRecentNotes && error ? (
             <div
               role="alert"
               className="rounded-md border border-red-200 bg-white p-6 text-center max-w-lg mx-auto my-12"
             >
               <h2 className="text-base font-semibold text-slate-900">
-                Unable to load sample dataset
+                Unable to load the recent notes
               </h2>
               <p className="mt-1.5 text-xs text-slate-600">{error}</p>
               <button
@@ -194,24 +217,7 @@ export default function App() {
           ) : activeView === 'language-topic' ? (
             <LanguageTopicPage />
           ) : activeView === 'overview' ? (
-            <OverviewPage
-              descriptor={activeDescriptor}
-              bounds={bounds}
-              filters={filters}
-              hasActiveFilters={hasActiveFilters}
-              isLoading={isLoading}
-              metrics={overviewMetrics}
-              timeSeries={timeSeries}
-              granularity={granularity}
-              classificationBreakdown={classificationBreakdown}
-              onGranularityChange={setGranularity}
-              onStartDateChange={updateStartDate}
-              onEndDateChange={updateEndDate}
-              onClassificationChange={updateClassification}
-              onToggleClassification={toggleClassification}
-              onResetFilters={resetFilters}
-              onNavigateToExplore={() => setActiveView('explore')}
-            />
+            <OverviewPage onNavigateToExplore={() => setActiveView('explore')} />
           ) : activeView === 'explore' ? (
             <ExploreNotesPage
               descriptor={activeDescriptor}
@@ -225,6 +231,7 @@ export default function App() {
               onStartDateChange={updateStartDate}
               onEndDateChange={updateEndDate}
               onClassificationChange={updateClassification}
+              onCreatorTypeChange={updateCreatorType}
               onSearchChange={updateSearchQuery}
               onResetFilters={resetFilters}
             />

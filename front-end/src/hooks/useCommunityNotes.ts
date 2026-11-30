@@ -1,43 +1,47 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  computeClassificationBreakdown,
   computeDatasetBounds,
-  computeOverviewMetrics,
-  computeTimeSeries,
   createNotesDataSource,
   DATASET_REGISTRY,
   filterNotes,
-  PRIMARY_SAMPLE_DESCRIPTOR,
+  RECENT_NOTES_DESCRIPTOR,
   sortNotes,
 } from '../services/notesDataService';
 import {
   ClassificationFilter,
   CommunityNote,
+  CreatorFilter,
   DatasetBounds,
   DatasetDescriptor,
   NoteFilterState,
   SortConfig,
   SortField,
-  TimeGranularity,
 } from '../types/communityNotes';
 
+/**
+ * State for the note-level pages (Explore Notes, Top Tweets).
+ * Nothing loads until `enabled` is first true, because the recent-notes slice is large.
+ */
 export function useCommunityNotes(
-  initialDescriptor: DatasetDescriptor = PRIMARY_SAMPLE_DESCRIPTOR,
+  enabled: boolean,
+  initialDescriptor: DatasetDescriptor = RECENT_NOTES_DESCRIPTOR,
 ) {
   const [activeDescriptor, setActiveDescriptor] =
     useState<DatasetDescriptor>(initialDescriptor);
   const [notes, setNotes] = useState<CommunityNote[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [requested, setRequested] = useState<boolean>(enabled);
+  const [hasLoaded, setHasLoaded] = useState<boolean>(false);
 
   const [filters, setFilters] = useState<NoteFilterState>({
     startDate: '',
     endDate: '',
     classification: 'ALL',
+    creatorType: 'All',
     searchQuery: '',
   });
 
-  const [granularity, setGranularity] = useState<TimeGranularity>('week');
   const [sortConfig, setSortConfig] = useState<SortConfig>({
     field: 'createdAt',
     direction: 'desc',
@@ -55,6 +59,7 @@ export function useCommunityNotes(
         startDate: loadedBounds.minDate,
         endDate: loadedBounds.maxDate,
         classification: 'ALL',
+        creatorType: 'All',
         searchQuery: '',
       });
     } catch (err) {
@@ -63,12 +68,17 @@ export function useCommunityNotes(
       );
     } finally {
       setIsLoading(false);
+      setHasLoaded(true);
     }
   }, []);
 
   useEffect(() => {
-    void loadDataset(activeDescriptor);
-  }, [activeDescriptor, loadDataset]);
+    if (enabled) setRequested(true);
+  }, [enabled]);
+
+  useEffect(() => {
+    if (requested) void loadDataset(activeDescriptor);
+  }, [activeDescriptor, loadDataset, requested]);
 
   const bounds: DatasetBounds = useMemo(
     () => computeDatasetBounds(notes),
@@ -81,6 +91,7 @@ export function useCommunityNotes(
       (filters.startDate !== '' && filters.startDate !== bounds.minDate) ||
       (filters.endDate !== '' && filters.endDate !== bounds.maxDate) ||
       filters.classification !== 'ALL' ||
+      filters.creatorType !== 'All' ||
       filters.searchQuery.trim() !== ''
     );
   }, [bounds.maxDate, bounds.minDate, filters]);
@@ -95,21 +106,6 @@ export function useCommunityNotes(
     [filteredNotes, sortConfig],
   );
 
-  const overviewMetrics = useMemo(
-    () => computeOverviewMetrics(filteredNotes),
-    [filteredNotes],
-  );
-
-  const classificationBreakdown = useMemo(
-    () => computeClassificationBreakdown(filteredNotes),
-    [filteredNotes],
-  );
-
-  const timeSeries = useMemo(
-    () => computeTimeSeries(filteredNotes, granularity),
-    [filteredNotes, granularity],
-  );
-
   const updateStartDate = useCallback((startDate: string) => {
     setFilters((prev) => ({ ...prev, startDate }));
   }, []);
@@ -122,11 +118,8 @@ export function useCommunityNotes(
     setFilters((prev) => ({ ...prev, classification }));
   }, []);
 
-  const toggleClassification = useCallback((classification: ClassificationFilter) => {
-    setFilters((prev) => ({
-      ...prev,
-      classification: prev.classification === classification ? 'ALL' : classification,
-    }));
+  const updateCreatorType = useCallback((creatorType: CreatorFilter) => {
+    setFilters((prev) => ({ ...prev, creatorType }));
   }, []);
 
   const updateSearchQuery = useCallback((searchQuery: string) => {
@@ -138,6 +131,7 @@ export function useCommunityNotes(
       startDate: bounds.minDate,
       endDate: bounds.maxDate,
       classification: 'ALL',
+      creatorType: 'All',
       searchQuery: '',
     });
   }, [bounds.maxDate, bounds.minDate]);
@@ -162,25 +156,21 @@ export function useCommunityNotes(
     activeDescriptor,
     setActiveDescriptor,
     reload: () => loadDataset(activeDescriptor),
-    isLoading,
+    // Loading until the first load has finished, so pages never flash "no notes".
+    isLoading: isLoading || (requested && !hasLoaded),
     error,
     notes,
     bounds,
     filters,
     hasActiveFilters,
-    granularity,
-    setGranularity,
     sortConfig,
     toggleSort,
     filteredNotes,
     sortedFilteredNotes,
-    overviewMetrics,
-    classificationBreakdown,
-    timeSeries,
     updateStartDate,
     updateEndDate,
     updateClassification,
-    toggleClassification,
+    updateCreatorType,
     updateSearchQuery,
     resetFilters,
   };

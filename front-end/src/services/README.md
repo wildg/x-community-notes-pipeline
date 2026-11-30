@@ -1,66 +1,70 @@
 # `src/services/`: data loading and computation
 
-Plain TypeScript, no React. Each service fetches one JSON file from `public/`, checks it, and exposes pure functions that filter, aggregate and export it. Components and the hook call these; nothing here calls back into the UI (except creating a temporary `<a>` to trigger a CSV download).
+Plain TypeScript, no React. Each loader fetches files from `public/data/`, checks them, and exposes pure functions that filter, aggregate and export. Components and the hook call these; nothing here calls back into the UI (except creating a temporary `<a>` to trigger a CSV download).
 
-| File | Data file | Used by |
+Every data file is written by `local/build_dashboard_data.py`. When a file is missing, Vite serves `index.html` instead, so the loaders treat a non-JSON response as "not built" and say to run the script.
+
+| File | Data | Used by |
 | --- | --- | --- |
-| `notesDataService.ts` | `/assets/aistudio/community_notes_sample_1000_3ac91e43.json` | `hooks/useCommunityNotes.ts`, Explore page |
+| `corpusAggregateService.ts` | `corpus_overview.json`, `corpus_language.json` (full corpus) | Overview, AI vs. Human, Language section, `App.tsx` sidebar |
+| `languageTopicSummaryService.ts` | `week_topics.json` (July week) | Topic section |
+| `notesDataService.ts` | `notes_recent/index.json` + monthly shards (last 30 days) | `hooks/useCommunityNotes.ts`, Explore page |
 | `topTweetsService.ts` | none (works on loaded notes) | Top Tweets page |
-| `aiHumanSummaryService.ts` | `/data/community_notes_dashboard_summary.json` | AI vs. Human page |
-| `languageTopicSummaryService.ts` | `/data/community_notes_language_topic_summary.json` | Language & Topic page |
+| `dateBuckets.ts` | none | Period keys and labels for every time chart |
+| `labels.ts` | none | Display names for classification, status and language |
 
-The first two serve the note-level sample (pages 1–3). The last two serve the July 14–20 aggregate week (pages 4–5). Keep these groups apart; see [`../../README.md`](../../README.md#two-data-paths-that-must-not-be-mixed).
+The corpus files and the 30-day slice come from the same snapshot. The week topic file does not; keep its counts apart. See [`../../README.md`](../../README.md#data-sets).
+
+## `corpusAggregateService.ts`
+
+Types: `CorpusMeta`, `OverviewRow` (`date, creatorType, classification, status, count`), `LanguageRow` (`date, creatorType, lang, count`), `CorpusAggregate<Row>`, `AggregateFilters` (`from, to, creatorType`, optional `classification`, `lang`; `'All'` means no filter), `CorpusMetrics`, `CreatorPeriod`.
+
+- `loadCorpusOverview()`, `loadCorpusLanguage()`: fetch once per page load (memoized promise, cleared on failure so Retry works), then `expandAggregate`.
+- `expandAggregate(payload, columns)`: turns `{meta, columns, rows}` into objects and checks it. Columns must match. Each row needs a date inside the period, creator `AI` or `Human`, a positive integer count, and a unique key. Rows must sum to `meta.total_notes`.
+- `filterAggregateRows(rows, filters)`: returns `[]` if a date is missing or `from > to`.
+- `sumBy(rows, field)`, `totalCount(rows)`.
+- `computeCorpusMetrics(rows)`: totals, AI share, classification split, Currently Rated Helpful and Needs More Ratings shares. `computeClassificationBreakdown(metrics)` gives the donut slices.
+- `computeTimeSeries(rows, granularity)`: `TimeSeriesPoint[]` for `NotesTimeSeriesChart`. Empty periods are left out.
+- `bucketByCreator(rows, granularity, from, to)`: AI/Human totals per period, with empty periods filled with zeros (`periodKeysBetween`). Feeds `PeriodBarChart`.
+- `exportAggregateCsv(rows, columns, filename)`. Values are codes and counts, so cells are not quoted.
+- Constants: `MISLEADING`, `NOT_MISLEADING`, `STATUSES` (display order, including `NO_STATUS`).
+
+## `languageTopicSummaryService.ts`
+
+Types: `LanguageTopicRow` (`date, creatorType, language, topic, count`), `LanguageTopicSummary` (adds `topicNames` from `dim_topic`), `LanguageTopicFilters`.
+
+- `loadLanguageTopicSummary()`: fetches `week_topics.json` and runs `validateLanguageTopicSummary`.
+- `validateLanguageTopicSummary` checks: `topicLabelsProvisional === true`; `topicNames` present; each row's date in the period; creator `AI` or `Human`; non-empty language and topic; positive integer counts; no duplicate keys; rows sum to `totalNotes`.
+- `filterLanguageTopicRows`, `groupCount(rows, 'language' | 'topic' | 'date')` (unsorted; the page sorts).
+- `downloadLanguageTopicCsv`: file `community_notes_week_topics_filtered.csv`.
 
 ## `notesDataService.ts`
 
 Loading:
 
-- `PRIMARY_SAMPLE_DESCRIPTOR` describes the 1,000-note sample, including the disclaimer text shown in the banner.
-- `DATASET_REGISTRY` lists available note-level datasets. It has one entry. Add a `DatasetDescriptor` here to register another file.
-- `JsonNotesDataSource` implements `NotesDataSource`: fetches `sourceUrl`, requires a JSON array, and maps each row through `normalizeRawNote`. `createNotesDataSource` is the factory. A future API-backed source would implement the same interface.
-- `normalizeRawNote` decodes HTML entities (`decodeHtmlEntities`, a fixed list: `&quot;`, `&amp;`, `&lt;`, `&gt;`, `&commat;`, `&apos;`, `&#39;`, `&#x27;`, `&nbsp;`), pulls URLs out of the text (`extractUrls`, trailing punctuation removed, deduplicated), and parses `createdAt` into `timestampMs` (0 if invalid).
+- `RECENT_NOTES_DESCRIPTOR` describes the 30-day slice, including the disclaimer shown in the banner. `DATASET_REGISTRY` lists it; add a `DatasetDescriptor` to register another shard set.
+- `JsonNotesDataSource.loadNotes()` reads the index at `sourceUrl`, fetches every shard in the same folder in parallel, checks each shard's columns and row count against the index, and maps rows through `normalizeRawNote`.
+- `normalizeRawNote` decodes HTML entities (`decodeHtmlEntities`, a fixed list: `&quot;`, `&amp;`, `&lt;`, `&gt;`, `&commat;`, `&apos;`, `&#39;`, `&#x27;`, `&nbsp;`), pulls URLs out of the text (`extractUrls`), and parses `createdAt` into `timestampMs` (0 if invalid).
 
-Computation (all take `CommunityNote[]`):
+Computation and export:
 
-- `computeDatasetBounds`: min and max `date`, and row count.
-- `filterNotes`: date range (inclusive, string compare), classification, and case-insensitive search over note ID, tweet ID and decoded summary.
-- `sortNotes`: returns a sorted copy.
-- `computeOverviewMetrics`, `computeClassificationBreakdown`: KPI and donut numbers.
-- `computeTimeSeries`: buckets by day, ISO week (Monday start, UTC) or month, sorted by key, with display labels.
-
-Formatting and export:
-
-- `formatClassificationLabel`, `formatUtcTimestamp` (`YYYY-MM-DD HH:MM UTC`).
-- `buildNotesCsv` / `triggerCsvDownload`: columns `noteId, tweetId, createdAt, date, classification, summary` (decoded), UTF-8 BOM, file `community_notes_filtered_<today>.csv`.
+- `computeDatasetBounds`, `filterNotes` (dates, classification, creator, search over note ID, tweet ID and decoded summary), `sortNotes` (returns a sorted copy).
+- `formatUtcTimestamp` (`YYYY-MM-DD HH:MM UTC`).
+- `buildNotesCsv` / `triggerCsvDownload`: `noteId, tweetId, createdAt, date, classification, creatorType, currentStatus, lang, summary` (decoded), UTF-8 BOM, file `community_notes_filtered_<today>.csv`.
 
 ## `topTweetsService.ts`
 
 - `resolveDateWindowRange(mode, anchorDate, bounds)`: `'all'` = full range; `'day'` = the anchor date; `'week'` = 7 days ending on the anchor. Clamped to the data bounds.
 - `shiftAnchorDate`, `clampDateToBounds`: move the anchor by ±1 or ±7 days without leaving the bounds.
-- `groupAndRankTweets(notes, start, end)`: filters by date, groups by `tweetId`, and ranks by note count, then latest note time, then tweet ID. Each `TweetNoteSummary` carries its notes, newest first.
-- `buildTopTweetsCsv` / `triggerTopTweetsCsvDownload`: one row per ranked tweet with the window mode and dates. File `top_tweets_<mode>_<window>.csv`.
+- `groupAndRankTweets(notes, start, end)`: filters by date, groups by `tweetId`, and ranks by note count, then latest note time, then tweet ID.
+- `buildTopTweetsCsv` / `triggerTopTweetsCsvDownload`: one row per ranked tweet. File `top_tweets_<mode>_<window>.csv`.
 
-## `aiHumanSummaryService.ts`
+## `dateBuckets.ts` and `labels.ts`
 
-Defines its own types: `CreatorType` (`'AI' | 'Human'`), `DailyCountRow` (`date, creator_type, classification, count`), `AiHumanSummary`, `SummaryFilters` (`from, to, creator, classification`, with `'All'` as the no-filter value).
-
-- `loadAiHumanSummary()`: fetches and runs `isAiHumanSummary`. Throws on HTTP error or failed validation.
-- `isAiHumanSummary` checks: counts are safe non-negative integers; `periodStart <= periodEnd`; each row's date is inside the period; creator and classification are known values; no duplicate `(date, creator_type, classification)`; row sums match `creatorCounts.AI`, `creatorCounts.Human` and `totalNotes`.
-- `filterSummaryRows`: returns `[]` if `from > to`.
-- `sumByCreator`, `sumByClassification`: totals for the cards and charts.
-- `exportSummaryCsv`: `date, creator_type, classification, count`. File `community_notes_ai_human_filtered_summary.csv`.
-
-## `languageTopicSummaryService.ts`
-
-Defines its own types: `LanguageTopicRow` (`date, creatorType, language, topic, count`), `LanguageTopicSummary`, `LanguageTopicFilters` (`from, to, creatorType, language, topic`; `'All'` = no filter).
-
-- `loadLanguageTopicSummary()`: fetches and runs `validateLanguageTopicSummary`.
-- `validateLanguageTopicSummary` checks: `topicLabelsProvisional === true` (the file must say the topics are provisional); each row's date is in the period; creator is `AI` or `Human`; language and topic are non-empty; counts are positive integers; no duplicate `(date, creatorType, language, topic)`; row sum equals `totalNotes`.
-- `filterLanguageTopicRows`: returns `[]` if a date is missing or `from > to`.
-- `groupCount(rows, 'language' | 'topic' | 'date')`: totals per key with an AI/Human split. Unsorted; the page sorts.
-- `downloadLanguageTopicCsv`: `date, creatorType, language, topic, count`. File `community_notes_language_topic_filtered.csv`.
+- `getIsoWeekStart` (Monday, UTC), `periodKeyFor(date, granularity)`, `formatPeriodLabel(key, granularity)`. Week and day labels include a two-digit year because the corpus spans 2021 to 2026.
+- `formatClassificationLabel`, `formatStatusLabel` (NULL and `NO_STATUS` → "No Status"), `languageName` and `formatLanguageLabel`. Language names come from `Intl.DisplayNames`, with overrides for `und` and `hbs`. Unknown codes fall back to the upper-cased code.
 
 ## Known duplication
 
-- Each service has its own CSV escape and download code. The aggregate exporters do not quote cells, which is safe only because their values never contain commas or quotes.
-- `CreatorType` is defined in both aggregate services, and `ClassificationFilter` exists in both `types/communityNotes.ts` (`'ALL'`) and `aiHumanSummaryService.ts` (`'All'`). Import from the service the page already uses.
+- `notesDataService`, `topTweetsService` and the two aggregate services each have their own CSV download code.
+- `CreatorType` and `ClassificationFilter` live in `types/`, but the aggregate pages use `'All'` where the note pages use `'ALL'`.

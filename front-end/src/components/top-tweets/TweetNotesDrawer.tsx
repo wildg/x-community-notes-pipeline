@@ -7,10 +7,8 @@ import {
   ExternalLink,
   X,
 } from 'lucide-react';
-import {
-  formatClassificationLabel,
-  formatUtcTimestamp,
-} from '../../services/notesDataService';
+import { formatUtcTimestamp } from '../../services/notesDataService';
+import { formatClassificationLabel } from '../../services/labels';
 import { TweetNoteSummary } from '../../types/communityNotes';
 
 interface TweetNotesDrawerProps {
@@ -58,7 +56,7 @@ export function TweetNotesDrawer({
         <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-4">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Tweet Note Inspection · Sample Rank #{tweet.rank}
+              Tweet Note Inspection · Rank #{tweet.rank}
             </p>
             <div className="mt-1 flex items-center gap-2">
               <h3 className="font-mono text-sm font-semibold text-navy-900 truncate">

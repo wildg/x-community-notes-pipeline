@@ -2,30 +2,31 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { BarChart3, Download, Info, RefreshCcw } from 'lucide-react';
 import {
-  AiHumanSummary,
-  ClassificationFilter,
-  CreatorFilter,
-  CREATOR_TYPES,
-  DailyCountRow,
-  exportSummaryCsv,
-  filterSummaryRows,
-  loadAiHumanSummary,
-  ResearchClassification,
-  sumByClassification,
-  sumByCreator,
-  SummaryFilters,
-} from '../../services/aiHumanSummaryService';
+  AggregateFilters,
+  bucketByCreator,
+  CorpusAggregate,
+  exportAggregateCsv,
+  filterAggregateRows,
+  loadCorpusOverview,
+  MISLEADING,
+  NOT_MISLEADING,
+  OverviewRow,
+  STATUSES,
+  sumBy,
+} from '../../services/corpusAggregateService';
+import { formatStatusLabel } from '../../services/labels';
+import { CREATOR_TYPES, CreatorFilter, NoteClassification, TimeGranularity } from '../../types/communityNotes';
+import { PeriodBarChart } from '../common/PeriodBarChart';
 
 const formatCount = (value: number) => value.toLocaleString('en-CA');
 const pct = (part: number, total: number) => total > 0 ? `${(part / total * 100).toFixed(1)}%` : '—';
-const MISLEADING: ResearchClassification = 'MISINFORMED_OR_POTENTIALLY_MISLEADING';
-const NOT_MISLEADING: ResearchClassification = 'NOT_MISLEADING';
 
-function dayLabel(date: string): string {
-  return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
-    timeZone: 'UTC', month: 'short', day: 'numeric',
-  });
-}
+const STATUS_COLORS: Record<string, string> = {
+  CURRENTLY_RATED_HELPFUL: 'bg-emerald-600',
+  CURRENTLY_RATED_NOT_HELPFUL: 'bg-rose-600',
+  NEEDS_MORE_RATINGS: 'bg-slate-400',
+  NO_STATUS: 'bg-slate-200',
+};
 
 function SummaryCard({ label, value, caption, accent }: {
   label: string;
@@ -84,126 +85,147 @@ function CreatorDonut({ ai, human }: { ai: number; human: number }) {
   );
 }
 
-function DailyStackedBarChart({ rows, days }: { rows: DailyCountRow[]; days: string[] }) {
-  const allDays = days.map((date) => {
-    const filtered = rows.filter((r) => r.date === date);
-    const counts = sumByCreator(filtered);
-    return { date, ...counts, total: counts.AI + counts.Human };
-  });
-  const max = Math.max(1, ...allDays.map((d) => d.total));
-  return (
-    <>
-      <div className="flex gap-4 text-xs text-slate-600">
-        <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 bg-teal-700"/>AI</span>
-        <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 bg-blue-600"/>Human</span>
-      </div>
-      <div className="mt-6 flex min-h-[270px] items-end gap-2 sm:gap-4 border-b border-slate-200 pb-1">
-        {allDays.map((d) => (
-          <div key={d.date} className="flex flex-1 min-w-0 flex-col items-center justify-end gap-1.5">
-            <span className="text-[10px] sm:text-xs font-medium tabular-nums text-slate-700">{formatCount(d.total)}</span>
-            <div
-              role="img"
-              aria-label={`${d.date}: ${formatCount(d.AI)} AI notes and ${formatCount(d.Human)} Human notes`}
-              title={`${d.date}: AI ${formatCount(d.AI)}; Human ${formatCount(d.Human)}`}
-              className="w-full max-w-20 flex flex-col-reverse overflow-hidden rounded-t-sm bg-slate-100"
-              style={{height: `${Math.max(4, d.total / max * 210)}px`}}
-            >
-              {d.Human > 0 && <div className="bg-blue-600 w-full" style={{height:`${d.Human / Math.max(1,d.total) * 100}%`}}/>}
-              {d.AI > 0 && <div className="bg-teal-700 w-full" style={{height:`${d.AI / Math.max(1,d.total) * 100}%`}}/>}
-            </div>
-            <span className="text-[10px] sm:text-xs text-slate-600 whitespace-nowrap">{dayLabel(d.date)}</span>
-          </div>
-        ))}
-      </div>
-      <p className="mt-3 text-xs text-slate-500">Hover over a bar to see its AI and Human counts. Bars reflect active filters.</p>
-    </>
-  );
-}
-
-function ClassificationComparison({ rows }: { rows: DailyCountRow[] }) {
+function ClassificationComparison({ rows }: { rows: OverviewRow[] }) {
   return (
     <div className="space-y-6">
       {CREATOR_TYPES.map((creator) => {
-        const relevant = rows.filter((row) => row.creator_type === creator);
-        const counts = sumByClassification(relevant);
-        const total = counts[MISLEADING] + counts[NOT_MISLEADING];
+        const counts = sumBy(rows.filter((row) => row.creatorType === creator), 'classification');
+        const misleading = counts[MISLEADING] ?? 0;
+        const notMisleading = counts[NOT_MISLEADING] ?? 0;
+        const total = misleading + notMisleading;
         return (
           <div key={creator}>
             <div className="flex justify-between items-baseline gap-3 mb-2">
               <h4 className="text-sm font-semibold text-navy-900">{creator} notes</h4>
               <span className="text-xs text-slate-500">{formatCount(total)} notes</span>
             </div>
-            <div role="img" aria-label={`${creator}: ${formatCount(counts[MISLEADING])} potentially misleading and ${formatCount(counts[NOT_MISLEADING])} not misleading`} className="h-5 w-full rounded-sm overflow-hidden bg-slate-100 flex">
-              <div className="bg-amber-600 h-full" style={{width:`${total ? counts[MISLEADING] / total * 100 : 0}%`}}/>
-              <div className="bg-sky-600 h-full" style={{width:`${total ? counts[NOT_MISLEADING] / total * 100 : 0}%`}}/>
+            <div role="img" aria-label={`${creator}: ${formatCount(misleading)} potentially misleading and ${formatCount(notMisleading)} not misleading`} className="h-5 w-full rounded-sm overflow-hidden bg-slate-100 flex">
+              <div className="bg-amber-600 h-full" style={{width:`${total ? misleading / total * 100 : 0}%`}}/>
+              <div className="bg-sky-600 h-full" style={{width:`${total ? notMisleading / total * 100 : 0}%`}}/>
             </div>
             <div className="mt-2 grid grid-cols-2 gap-3 text-xs text-slate-600">
-              <div><span className="inline-block h-2.5 w-2.5 bg-amber-600 mr-1.5"/>Potentially misleading: <strong className="text-slate-900">{formatCount(counts[MISLEADING])}</strong> ({pct(counts[MISLEADING], total)})</div>
-              <div><span className="inline-block h-2.5 w-2.5 bg-sky-600 mr-1.5"/>Not misleading: <strong className="text-slate-900">{formatCount(counts[NOT_MISLEADING])}</strong> ({pct(counts[NOT_MISLEADING], total)})</div>
+              <div><span className="inline-block h-2.5 w-2.5 bg-amber-600 mr-1.5"/>Potentially misleading: <strong className="text-slate-900">{formatCount(misleading)}</strong> ({pct(misleading, total)})</div>
+              <div><span className="inline-block h-2.5 w-2.5 bg-sky-600 mr-1.5"/>Not misleading: <strong className="text-slate-900">{formatCount(notMisleading)}</strong> ({pct(notMisleading, total)})</div>
             </div>
           </div>
         );
       })}
       <p className="border-t border-slate-200 pt-3 text-xs text-slate-500">
-        These values describe the author-selected note classification, <strong>not</strong> final Community Notes helpfulness ratings. Zero means no records in this sample/filter, not proof of platform-wide behavior.
+        These values describe the author-selected note classification, <strong>not</strong> final Community Notes helpfulness ratings.
       </p>
     </div>
   );
 }
 
+function StatusComparison({ rows }: { rows: OverviewRow[] }) {
+  return (
+    <div className="space-y-6">
+      {CREATOR_TYPES.map((creator) => {
+        const counts = sumBy(rows.filter((row) => row.creatorType === creator), 'status');
+        const total = STATUSES.reduce((acc, status) => acc + (counts[status] ?? 0), 0);
+        return (
+          <div key={creator}>
+            <div className="flex justify-between items-baseline gap-3 mb-2">
+              <h4 className="text-sm font-semibold text-navy-900">{creator} notes</h4>
+              <span className="text-xs text-slate-500">{formatCount(total)} notes</span>
+            </div>
+            <div role="img" aria-label={`${creator} status mix: ${STATUSES.map((s) => `${formatStatusLabel(s)} ${formatCount(counts[s] ?? 0)}`).join(', ')}`} className="h-5 w-full rounded-sm overflow-hidden bg-slate-100 flex">
+              {STATUSES.map((status) => (
+                <div key={status} className={`${STATUS_COLORS[status]} h-full`} style={{ width: `${total ? (counts[status] ?? 0) / total * 100 : 0}%` }} title={`${formatStatusLabel(status)}: ${formatCount(counts[status] ?? 0)}`} />
+              ))}
+            </div>
+            <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1 text-xs text-slate-600">
+              {STATUSES.map((status) => (
+                <div key={status}>
+                  <span className={`inline-block h-2.5 w-2.5 mr-1.5 ${STATUS_COLORS[status]}`} />
+                  {formatStatusLabel(status)}: <strong className="text-slate-900">{formatCount(counts[status] ?? 0)}</strong> ({pct(counts[status] ?? 0, total)})
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+      <p className="border-t border-slate-200 pt-3 text-xs text-slate-500">
+        Status is each note's Community Notes status on the snapshot date. Newer notes have had less time to collect ratings, so compare like-for-like date ranges. "No status" means the note is missing from the status history file.
+      </p>
+    </div>
+  );
+}
+
+interface PageFilters {
+  from: string;
+  to: string;
+  creator: CreatorFilter;
+  classification: 'All' | NoteClassification;
+}
+
+/** AI vs. Human comparison over the full corpus. Loads corpus_overview.json itself. */
 export function AiHumanPage() {
-  const [summary, setSummary] = useState<AiHumanSummary | null>(null);
+  const [data, setData] = useState<CorpusAggregate<OverviewRow> | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState<SummaryFilters>({from:'',to:'',creator:'All',classification:'All'});
+  const [granularity, setGranularity] = useState<TimeGranularity>('week');
+  const [filters, setFilters] = useState<PageFilters>({from:'',to:'',creator:'All',classification:'All'});
+
+  // AI notes only exist from first_ai_date, so the default range starts on that month.
+  const aiStart = data ? `${data.meta.first_ai_date.slice(0, 7)}-01` : '';
+  const defaultFilters = (loaded: CorpusAggregate<OverviewRow>): PageFilters => ({
+    from: `${loaded.meta.first_ai_date.slice(0, 7)}-01`,
+    to: loaded.meta.period_end,
+    creator: 'All',
+    classification: 'All',
+  });
 
   useEffect(() => {
     let alive = true;
-    loadAiHumanSummary().then((data) => {
+    loadCorpusOverview().then((loaded) => {
       if (!alive) return;
-      setSummary(data);
-      setFilters({ from:data.periodStart, to:data.periodEnd, creator:'All', classification:'All'});
-      setLoading(false);
+      setData(loaded);
+      setFilters(defaultFilters(loaded));
     }).catch((err: unknown) => {
-      if (!alive) return;
-      setError(err instanceof Error ? err.message : 'Unable to load research summary.');
-      setLoading(false);
+      if (alive) setError(err instanceof Error ? err.message : 'Unable to load the corpus summary.');
     });
     return () => { alive = false; };
   }, []);
 
-  const rows = useMemo(() => summary ? filterSummaryRows(summary, filters) : [], [summary, filters]);
-  const counts = useMemo(() => sumByCreator(rows), [rows]);
-  const total = counts.AI + counts.Human;
-  const allDays = useMemo(() => {
-    if (!summary) return [];
-    return [...new Set(summary.dailyCounts.map(r => r.date))].filter(d => d >= filters.from && d <= filters.to).sort();
-  }, [summary, filters.from, filters.to]);
+  const rows = useMemo(() => {
+    if (!data) return [];
+    const aggregateFilters: AggregateFilters = {
+      from: filters.from, to: filters.to, creatorType: filters.creator, classification: filters.classification,
+    };
+    return filterAggregateRows(data.rows, aggregateFilters);
+  }, [data, filters]);
+  const counts = useMemo(() => sumBy(rows, 'creatorType'), [rows]);
+  const ai = counts.AI ?? 0;
+  const human = counts.Human ?? 0;
+  const total = ai + human;
+  const periods = useMemo(() => bucketByCreator(rows, granularity, filters.from, filters.to), [rows, granularity, filters.from, filters.to]);
   const hasDateError = filters.from > filters.to;
 
-  if (loading) return <div className="rounded-md border border-slate-200 bg-white p-8 text-sm text-slate-600">Loading AI vs. Human sample summary…</div>;
-  if (error || !summary) return (
+  if (error) return (
     <div role="alert" className="rounded-md border border-red-200 bg-white p-6 text-sm text-red-700">
       Unable to load AI vs. Human summary. {error}
     </div>
   );
+  if (!data) return <div className="rounded-md border border-slate-200 bg-white p-8 text-sm text-slate-600">Loading the corpus summary…</div>;
 
-  const reset = () => setFilters({from:summary.periodStart,to:summary.periodEnd,creator:'All',classification:'All'});
+  const { meta } = data;
+  const reset = () => setFilters(defaultFilters(data));
+  const showAllDates = () => setFilters((v) => ({ ...v, from: meta.period_start, to: meta.period_end }));
   return (
     <div className="space-y-5">
       <div className="flex items-start gap-3 rounded-md border border-navy-100 bg-navy-50 px-4 py-3 text-xs text-navy-900" role="note">
         <Info className="h-4 w-4 shrink-0 mt-0.5 text-navy-700"/>
         <p className="leading-relaxed">
-          <strong>Separate seven-day research extract:</strong> {formatCount(summary.totalNotes)} active notes, {summary.periodStart} to {summary.periodEnd}. These are aggregated counts, not individual searchable records; they are <strong>not combined</strong> with the separate 1,000-note dataset shown in the other three pages. AI/Human is the research team's enrollment-derived label, not independently verified authorship. No BigQuery connection is used.
+          <strong>Full corpus:</strong> {formatCount(meta.total_notes)} notes in the {meta.snapshot_date} snapshot ({meta.period_start} to {meta.period_end}). The first AI-labeled note is from {meta.first_ai_date}, so the default range starts that month. AI/Human is the author's enrollment on the snapshot date (an enrollment-derived research label), not independently verified authorship or enrollment at the time of writing.
         </p>
       </div>
       <section className="rounded-md border border-slate-200 bg-white p-5" aria-label="AI vs Human filters">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           <label className="block text-xs font-semibold text-navy-900">From date
-            <input type="date" value={filters.from} min={summary.periodStart} max={summary.periodEnd} onChange={e => setFilters(v => ({...v,from:e.target.value}))} className="mt-2 w-full h-10 rounded-md border border-slate-300 px-3 text-sm font-normal text-slate-900" />
+            <input type="date" value={filters.from} min={meta.period_start} max={meta.period_end} onChange={e => setFilters(v => ({...v,from:e.target.value}))} className="mt-2 w-full h-10 rounded-md border border-slate-300 px-3 text-sm font-normal text-slate-900" />
           </label>
           <label className="block text-xs font-semibold text-navy-900">To date
-            <input type="date" value={filters.to} min={summary.periodStart} max={summary.periodEnd} onChange={e => setFilters(v => ({...v,to:e.target.value}))} className="mt-2 w-full h-10 rounded-md border border-slate-300 px-3 text-sm font-normal text-slate-900" />
+            <input type="date" value={filters.to} min={meta.period_start} max={meta.period_end} onChange={e => setFilters(v => ({...v,to:e.target.value}))} className="mt-2 w-full h-10 rounded-md border border-slate-300 px-3 text-sm font-normal text-slate-900" />
           </label>
           <label className="block text-xs font-semibold text-navy-900">Creator type
             <select value={filters.creator} onChange={e => setFilters(v => ({...v,creator:e.target.value as CreatorFilter}))} className="mt-2 w-full h-10 rounded-md border border-slate-300 px-3 text-sm font-normal text-slate-900">
@@ -211,7 +233,7 @@ export function AiHumanPage() {
             </select>
           </label>
           <label className="block text-xs font-semibold text-navy-900">Note classification
-            <select value={filters.classification} onChange={e => setFilters(v => ({...v,classification:e.target.value as ClassificationFilter}))} className="mt-2 w-full h-10 rounded-md border border-slate-300 px-3 text-sm font-normal text-slate-900">
+            <select value={filters.classification} onChange={e => setFilters(v => ({...v,classification:e.target.value as PageFilters['classification']}))} className="mt-2 w-full h-10 rounded-md border border-slate-300 px-3 text-sm font-normal text-slate-900">
               <option value="All">All classifications</option>
               <option value={MISLEADING}>Potentially misleading</option>
               <option value={NOT_MISLEADING}>Not misleading</option>
@@ -220,27 +242,33 @@ export function AiHumanPage() {
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <button type="button" onClick={reset} className="inline-flex items-center gap-1.5 h-9 border border-slate-300 rounded-md px-3 text-xs font-semibold text-navy-900 hover:bg-slate-50"><RefreshCcw className="h-3.5 w-3.5"/>Reset filters</button>
-          <button type="button" disabled={rows.length===0} onClick={() => exportSummaryCsv(rows)} className="inline-flex items-center gap-1.5 h-9 bg-navy-900 disabled:opacity-40 rounded-md px-3 text-xs font-semibold text-white hover:bg-navy-800"><Download className="h-3.5 w-3.5"/>Export filtered CSV ({rows.length} rows)</button>
-          <span className="text-xs text-slate-500">{formatCount(total)} of {formatCount(summary.totalNotes)} notes in active filters</span>
+          <button type="button" onClick={showAllDates} disabled={filters.from === meta.period_start && filters.to === meta.period_end} className="inline-flex items-center gap-1.5 h-9 border border-slate-300 rounded-md px-3 text-xs font-semibold text-navy-900 hover:bg-slate-50 disabled:opacity-40">All dates (from {meta.period_start.slice(0, 4)})</button>
+          <button type="button" disabled={rows.length===0} onClick={() => exportAggregateCsv(rows, ['date', 'creatorType', 'classification', 'status', 'count'], 'community_notes_ai_human_filtered_summary.csv')} className="inline-flex items-center gap-1.5 h-9 bg-navy-900 disabled:opacity-40 rounded-md px-3 text-xs font-semibold text-white hover:bg-navy-800"><Download className="h-3.5 w-3.5"/>Export filtered CSV ({formatCount(rows.length)} rows)</button>
+          <span className="text-xs text-slate-500">{formatCount(total)} of {formatCount(meta.total_notes)} notes in active filters</span>
         </div>
         {hasDateError && <p role="alert" className="mt-3 text-xs text-red-700">The start date must not be after the end date.</p>}
       </section>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <SummaryCard label="Total notes" value={total} caption={`${pct(total, summary.totalNotes)} of this seven-day sample`} />
-        <SummaryCard label="AI-labeled notes" value={counts.AI} caption={`${pct(counts.AI, total)} of filtered notes`} accent="teal" />
-        <SummaryCard label="Human-labeled notes" value={counts.Human} caption={`${pct(counts.Human, total)} of filtered notes`} accent="blue" />
+        <SummaryCard label="Total notes" value={total} caption={`${pct(total, meta.total_notes)} of the full corpus`} />
+        <SummaryCard label="AI-labeled notes" value={ai} caption={`${pct(ai, total)} of filtered notes`} accent="teal" />
+        <SummaryCard label="Human-labeled notes" value={human} caption={`${pct(human, total)} of filtered notes`} accent="blue" />
       </div>
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         <div className="xl:col-span-5">
-          <Panel title="AI vs. Human Share" subtitle="Percentage of notes in the selected date range and filters."><CreatorDonut ai={counts.AI} human={counts.Human}/></Panel>
+          <Panel title="AI vs. Human Share" subtitle="Share of notes in the selected date range and filters."><CreatorDonut ai={ai} human={human}/></Panel>
         </div>
         <div className="xl:col-span-7">
-          <Panel title="Note Creation by Day" subtitle="Daily AI and Human counts for July 14–20, 2026 (stacked totals)."><DailyStackedBarChart rows={rows} days={allDays}/></Panel>
+          <Panel title="Note Creation Over Time" subtitle={`AI and Human notes per ${granularity}, ${filters.from} to ${filters.to} (stacked totals).`}>
+            <PeriodBarChart periods={periods} granularity={granularity} onGranularityChange={setGranularity} />
+          </Panel>
         </div>
       </div>
-      <Panel title="Classification by Creator Type" subtitle="Author-selected classifications within the seven-day extract, shown separately for AI and Human notes."><ClassificationComparison rows={rows}/></Panel>
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+        <Panel title="Status by Creator Type" subtitle="Community Notes status on the snapshot date, shown separately for AI and Human notes."><StatusComparison rows={rows}/></Panel>
+        <Panel title="Classification by Creator Type" subtitle="Author-selected classifications, shown separately for AI and Human notes."><ClassificationComparison rows={rows}/></Panel>
+      </div>
       <section className="rounded-md border border-slate-200 bg-white p-5 text-xs text-slate-600 leading-relaxed">
-        <div className="flex gap-2 items-start"><BarChart3 className="h-4 w-4 shrink-0 text-slate-500"/><div><strong className="text-navy-900">Method and limitations.</strong> Counts are summed from the uploaded aggregated JSON after excluding non-current/deleted notes during source preparation. Daily groupings are based on note creation date, and creator type is an enrollment-derived research label. The source extract spans one week only. Missing creator/classification combinations are shown as zero within this extract, not estimated. This page cannot show note-level records, publication outcomes, or helpfulness ratings from these aggregate counts.</div></div>
+        <div className="flex gap-2 items-start"><BarChart3 className="h-4 w-4 shrink-0 text-slate-500"/><div><strong className="text-navy-900">Method and limitations.</strong> Counts are summed from <code>corpus_overview.json</code>, built from the {meta.snapshot_date} corpus by <code>local/build_dashboard_data.py</code>. The corpus is current state only: there is no version history, and deleted notes are absent. Periods use the note's UTC creation date. Creator type is the author's enrollment on the snapshot date. {aiStart && filters.from < aiStart ? 'Periods before the first AI note show Human notes only.' : ''}</div></div>
       </section>
     </div>
   );

@@ -58,9 +58,11 @@ Four deliverables, due end of November 2026. All run on a laptop with the repo's
 
 ## Front-end (`front-end/`)
 
-- React + TS + Vite dashboard, static JSON only (`front-end/public/`). No backend, no BigQuery. Start at `front-end/README.md`; every `front-end/src/` folder has a README.
-- **Two data paths that must never be mixed:** pages 1–3 use a 1,000-note sample via `useCommunityNotes`; pages 4–5 (AI vs. Human, Language & Topic) load their own July 14–20 aggregate files and validate totals on load.
-- `npm run lint` (tsc) and `npm run build` must pass. `front-end/node_modules/` and `dist/` are git-ignored.
+- React + TS + Vite dashboard, static JSON only (`front-end/public/data/`). No backend, no BigQuery. Start at `front-end/README.md`; every `front-end/src/` folder has a README.
+- **Data comes from `local/build_dashboard_data.py`** (reads `exports/`, ~3 s, checks every total against its source). Do not hand-edit the JSON.
+- **Corpus data:** Overview, AI vs. Human and the language charts use full-corpus aggregates (`corpus_overview.json`, `corpus_language.json`). Explore Notes and Top Tweets use every note from the last 30 days of the same snapshot (`notes_recent/`, ~74 MB, git-ignored, loaded only when those pages open).
+- **Week data:** the topic section uses `week_topics.json` (July 14–20 week), because topics have only been run there. Never add or compare its counts with corpus counts.
+- `npm run lint` (tsc) and `npm run build` must pass. `front-end/node_modules/`, `dist/` and `public/data/notes_recent/` are git-ignored.
 
 ## Key commands
 
@@ -71,6 +73,7 @@ Phase 2 (local; run from the repo root):
 gcloud storage cp 'gs://birdwatch_raw_data/0716-0713-*' data/raw/0716-0713/
 .venv/bin/python local/build_week.py --start 2026-07-14 --end 2026-07-20
 .venv/bin/python local/build_corpus.py --date 2026-11-04
+.venv/bin/python local/build_dashboard_data.py   # front-end JSON from exports/ (corpus + week)
 
 .venv/bin/python -m unittest discover -s classification/language/tests
 .venv/bin/python -m unittest discover -s classification/topic/tests

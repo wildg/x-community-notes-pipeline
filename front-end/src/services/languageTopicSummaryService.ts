@@ -1,11 +1,14 @@
 /**
- * Aggregated language/topic labels for July 14–20 2026.
+ * Aggregated language/topic labels for the Phase 2 week export (July 14–20, 2026).
+ * Topics have only been run on this week, so the Topic section uses this file
+ * while language charts use the full corpus (corpusAggregateService.ts).
  * Every row represents a count, NOT a searchable individual note.
  * Topics are preliminary labels; no per-note confidence/reliability data exists here.
+ * Built by local/build_dashboard_data.py.
  */
-export const LANGUAGE_TOPIC_URL = '/data/community_notes_language_topic_summary.json';
+import { CreatorType } from '../types/communityNotes';
 
-export type CreatorType = 'AI' | 'Human';
+export const LANGUAGE_TOPIC_URL = '/data/week_topics.json';
 export interface LanguageTopicRow {
   date: string;
   creatorType: CreatorType;
@@ -19,6 +22,8 @@ export interface LanguageTopicSummary {
   periodEnd: string;
   counts: LanguageTopicRow[];
   topicLabelsProvisional: boolean;
+  /** topic code -> display name, from dim_topic.parquet. */
+  topicNames: Record<string, string>;
 }
 export interface LanguageTopicFilters {
   from: string;
@@ -34,6 +39,7 @@ export function validateLanguageTopicSummary(value: unknown): value is LanguageT
   if (!Number.isSafeInteger(data.totalNotes) || (data.totalNotes ?? -1) < 0 ||
       typeof data.periodStart !== 'string' || typeof data.periodEnd !== 'string' ||
       data.periodStart > data.periodEnd || data.topicLabelsProvisional !== true ||
+      !data.topicNames || typeof data.topicNames !== 'object' ||
       !Array.isArray(data.counts)) return false;
   const seen = new Set<string>();
   let total = 0;
@@ -53,7 +59,9 @@ export function validateLanguageTopicSummary(value: unknown): value is LanguageT
 
 export async function loadLanguageTopicSummary(): Promise<LanguageTopicSummary> {
   const response = await fetch(LANGUAGE_TOPIC_URL, {headers: {Accept:'application/json'}});
-  if (!response.ok) throw new Error(`Could not load language/topic summary (HTTP ${response.status}).`);
+  if (!response.ok || !response.headers.get('content-type')?.includes('json')) {
+    throw new Error(`Could not load the week topic summary (HTTP ${response.status}). Run \`.venv/bin/python local/build_dashboard_data.py\` from the repo root.`);
+  }
   const data: unknown = await response.json();
   if (!validateLanguageTopicSummary(data)) throw new Error('Language/topic summary failed validation (fields or totals inconsistent).');
   return data;
@@ -89,7 +97,7 @@ export function downloadLanguageTopicCsv(rows: LanguageTopicRow[]): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'community_notes_language_topic_filtered.csv';
+  a.download = 'community_notes_week_topics_filtered.csv';
   document.body.appendChild(a);
   a.click(); a.remove();
   window.setTimeout(()=>URL.revokeObjectURL(url),1000);

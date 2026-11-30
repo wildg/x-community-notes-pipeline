@@ -87,22 +87,23 @@ export function TopTweetsPage({
 
   return (
     <div className="space-y-5">
-      {/* Sample & Non-Platform-Wide Ranking Disclosure */}
+      {/* Recent-window & Non-Platform-Wide Ranking Disclosure */}
       <div
         role="note"
-        aria-label="Limited sample and ranking scope disclosure"
+        aria-label="Recent-notes window and ranking scope disclosure"
         className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-md border border-navy-100 bg-navy-50 px-4 py-3 text-xs text-navy-900"
       >
         <div className="flex items-start sm:items-center gap-2.5">
           <Info className="h-4 w-4 text-navy-700 shrink-0 mt-0.5 sm:mt-0" />
           <p className="leading-relaxed">
-            <span className="font-semibold">Limited Sample Ranking Notice: </span>
-            These tweet counts and rankings are derived strictly from the{' '}
-            {descriptor.title.toLowerCase()} (
+            <span className="font-semibold">Recent Notes Ranking Notice: </span>
+            These rankings count every Community Note created{' '}
+            {bounds.minDate ? `from ${bounds.minDate} to ${bounds.maxDate}` : 'in the recent window'} (
             {bounds.totalRecords > 0
               ? `${bounds.totalRecords.toLocaleString()} notes`
-              : 'local JSON sample'}
-            ) and <span className="font-semibold">do not represent platform-wide X or Community Notes rankings</span>.
+              : `the ${descriptor.title.toLowerCase()}`}
+            ). Notes written before that window are not counted, so these are{' '}
+            <span className="font-semibold">not all-time or platform-wide X rankings</span>.
           </p>
         </div>
         {bounds.totalRecords > 0 && (
@@ -205,7 +206,7 @@ export function TopTweetsPage({
                 ? `Date: ${resolvedWindow.label}`
                 : timeWindow === 'week'
                   ? `7-day window: ${resolvedWindow.label}`
-                  : `Full sample span: ${resolvedWindow.label}`}
+                  : `Full recent window: ${resolvedWindow.label}`}
             </span>
           </div>
 

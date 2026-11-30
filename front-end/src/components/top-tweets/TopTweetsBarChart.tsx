@@ -89,7 +89,7 @@ export function TopTweetsBarChart({
             Top 10 Tweets by Note Volume
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Sample note counts per tweet in the selected date window (click any bar to inspect notes)
+            Note counts per tweet in the selected date window (click any bar to inspect notes)
           </p>
         </div>
 

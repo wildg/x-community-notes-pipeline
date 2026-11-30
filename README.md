@@ -52,11 +52,11 @@ Phase 2 (November 2026) runs on a laptop with no GCP compute. It has four delive
 | [`local/`](local/README.md) | Rebuilds Gold-shaped exports from the raw ZIPs with DuckDB, reusing the loader's headers, tracked columns and Silver SQL | Week 2026-07-14 to 07-20 and the 2026-11-04 corpus (3.29M notes) built |
 | [`classification/language/`](classification/language/README.md) | Deliverable 1. Three language detectors vote. | Run on the week and the full corpus. Fresh review: 99.3% weighted accuracy. |
 | [`classification/topic/`](classification/topic/README.md) | Deliverable 2. Embeddings plus logistic regression over 11 topics. | Run on the week. 70.5% accuracy, misses the 0.75 macro-F1 gate. Next step undecided. |
-| [`front-end/`](front-end/README.md) | Deliverable 4 prototype. React + TypeScript + Vite, static JSON only. | 5 pages. Lint and build pass. |
+| [`front-end/`](front-end/README.md) | Deliverable 4 prototype. React + TypeScript + Vite, static JSON only. | 5 pages on the full corpus, the last 30 days of notes, and July-week topics. Lint and build pass. |
 
 Outputs go to `exports/` (git-ignored). Raw downloads go to `data/raw/` (git-ignored). Python tools use the repo's `.venv/`.
 
-**Front-end in one paragraph.** Three pages use a 1,000-note sample. Two pages use aggregate counts for the July 14 to 20, 2026 week. Never mix the two data sets. Run it with `cd front-end && npm install && npm run dev`. Each `front-end/src/` folder has its own README.
+**Front-end in one paragraph.** `local/build_dashboard_data.py` turns the exports into JSON in `front-end/public/data/`. Overview, AI vs. Human and the language charts use aggregate counts for all 3.29M corpus notes. Explore Notes and Top Tweets list every note from the last 30 days of the snapshot. Topic charts use the July 14 to 20, 2026 week only, because topics have only been run there; never mix those counts with corpus counts. Run it with `.venv/bin/python local/build_dashboard_data.py`, then `cd front-end && npm install && npm run dev`. Each `front-end/src/` folder has its own README.
 
 ---
 

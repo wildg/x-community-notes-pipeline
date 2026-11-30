@@ -1,29 +1,27 @@
 import {
-  ClassificationBreakdownItem,
   CommunityNote,
   DatasetBounds,
   DatasetDescriptor,
-  NoteClassification,
   NoteFilterState,
   NotesDataSource,
-  OverviewMetrics,
   RawCommunityNote,
   SortConfig,
-  TimeGranularity,
-  TimeSeriesPoint,
 } from '../types/communityNotes';
 
-export const PRIMARY_SAMPLE_DESCRIPTOR: DatasetDescriptor = {
-  id: 'community-notes-sample-1000',
-  title: 'Public Community Notes Sample',
-  subtitle: 'Local JSON extract (n = 1,000 notes)',
-  sourceUrl: '/assets/aistudio/community_notes_sample_1000_3ac91e43.json',
+/** Every note created in the last N days of the corpus snapshot. Built by local/build_dashboard_data.py. */
+export const RECENT_NOTES_DESCRIPTOR: DatasetDescriptor = {
+  id: 'community-notes-recent',
+  title: 'Recent Community Notes',
+  subtitle: 'Every note from the last 30 days of the corpus snapshot',
+  sourceUrl: '/data/notes_recent/index.json',
   isLimitedSample: true,
   sampleDisclaimer:
-    'This dashboard analyzes a limited local sample of 1,000 public X Community Notes records (Feb–Nov 2026), not the complete Community Notes dataset.',
+    'These pages show every Community Note created in the last 30 days of the corpus snapshot. Older notes are counted on the Overview, AI vs. Human and Language pages but are not listed here.',
 };
 
-export const DATASET_REGISTRY: DatasetDescriptor[] = [PRIMARY_SAMPLE_DESCRIPTOR];
+export const DATASET_REGISTRY: DatasetDescriptor[] = [RECENT_NOTES_DESCRIPTOR];
+
+const BUILD_HINT = 'Run `.venv/bin/python local/build_dashboard_data.py` from the repo root to build it.';
 
 const HTML_ENTITY_MAP: Record<string, string> = {
   '&quot;': '"',
@@ -67,6 +65,45 @@ export function normalizeRawNote(raw: RawCommunityNote): CommunityNote {
   };
 }
 
+interface ShardIndex {
+  columns: string[];
+  shards: Array<{ file: string; rows: number }>;
+}
+
+interface ShardFile {
+  columns: string[];
+  rows: unknown[][];
+}
+
+async function fetchJson(url: string, what: string): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetch(url, { headers: { Accept: 'application/json' } });
+  } catch {
+    throw new Error(`Could not reach ${what}. ${BUILD_HINT}`);
+  }
+  // Vite serves index.html for missing files, so a non-JSON body also means "not built".
+  const isJson = response.headers.get('content-type')?.includes('json') ?? false;
+  if (!response.ok || !isJson) {
+    throw new Error(`${what} is missing (HTTP ${response.status}). ${BUILD_HINT}`);
+  }
+  return response.json();
+}
+
+/** Turns a columnar shard ({columns, rows}) into note objects. */
+function expandShard(shard: ShardFile, expectedColumns: string[]): RawCommunityNote[] {
+  if (shard.columns.join(',') !== expectedColumns.join(',')) {
+    throw new Error('A notes shard has different columns from index.json. Rebuild the data.');
+  }
+  return shard.rows.map((row) => {
+    const note: Record<string, unknown> = {};
+    shard.columns.forEach((column, i) => {
+      note[column] = row[i];
+    });
+    return note as unknown as RawCommunityNote;
+  });
+}
+
 export class JsonNotesDataSource implements NotesDataSource {
   readonly descriptor: DatasetDescriptor;
 
@@ -75,27 +112,27 @@ export class JsonNotesDataSource implements NotesDataSource {
   }
 
   async loadNotes(): Promise<CommunityNote[]> {
-    const response = await fetch(this.descriptor.sourceUrl, {
-      headers: { Accept: 'application/json' },
-    });
-
-    if (!response.ok) {
-      throw new Error(
-        `Failed to load dataset "${this.descriptor.title}" (HTTP ${response.status}).`,
-      );
+    const index = (await fetchJson(this.descriptor.sourceUrl, `"${this.descriptor.title}" index`)) as ShardIndex;
+    if (!Array.isArray(index?.shards) || !Array.isArray(index?.columns)) {
+      throw new Error('Invalid notes index: expected "columns" and "shards".');
     }
-
-    const payload: unknown = await response.json();
-    if (!Array.isArray(payload)) {
-      throw new Error('Invalid dataset format: expected a JSON array of notes.');
-    }
-
-    return (payload as RawCommunityNote[]).map(normalizeRawNote);
+    const baseUrl = this.descriptor.sourceUrl.slice(0, this.descriptor.sourceUrl.lastIndexOf('/') + 1);
+    const shards = await Promise.all(
+      index.shards.map(async ({ file, rows }) => {
+        const shard = (await fetchJson(`${baseUrl}${file}`, `Notes shard ${file}`)) as ShardFile;
+        const notes = expandShard(shard, index.columns);
+        if (notes.length !== rows) {
+          throw new Error(`Notes shard ${file} has ${notes.length} rows; index.json says ${rows}.`);
+        }
+        return notes;
+      }),
+    );
+    return shards.flat().map(normalizeRawNote);
   }
 }
 
 export function createNotesDataSource(
-  descriptor: DatasetDescriptor = PRIMARY_SAMPLE_DESCRIPTOR,
+  descriptor: DatasetDescriptor = RECENT_NOTES_DESCRIPTOR,
 ): NotesDataSource {
   return new JsonNotesDataSource(descriptor);
 }
@@ -140,6 +177,9 @@ export function filterNotes(
     ) {
       return false;
     }
+    if (filters.creatorType !== 'All' && note.creatorType !== filters.creatorType) {
+      return false;
+    }
     if (query.length > 0) {
       const matchesNoteId = note.noteId.toLowerCase().includes(query);
       const matchesTweetId = note.tweetId.toLowerCase().includes(query);
@@ -169,6 +209,12 @@ export function sortNotes(
         return a.tweetId.localeCompare(b.tweetId) * factor;
       case 'classification':
         return a.classification.localeCompare(b.classification) * factor;
+      case 'creatorType':
+        return a.creatorType.localeCompare(b.creatorType) * factor;
+      case 'lang':
+        return a.lang.localeCompare(b.lang) * factor;
+      case 'currentStatus':
+        return (a.currentStatus ?? '').localeCompare(b.currentStatus ?? '') * factor;
       case 'summary':
         return a.decodedSummary.localeCompare(b.decodedSummary) * factor;
       default:
@@ -177,149 +223,6 @@ export function sortNotes(
   });
 
   return copy;
-}
-
-export function computeOverviewMetrics(notes: CommunityNote[]): OverviewMetrics {
-  const totalNotes = notes.length;
-  let potentiallyMisleadingCount = 0;
-  let notMisleadingCount = 0;
-  const uniqueTweets = new Set<string>();
-
-  for (const note of notes) {
-    uniqueTweets.add(note.tweetId);
-    if (note.classification === 'MISINFORMED_OR_POTENTIALLY_MISLEADING') {
-      potentiallyMisleadingCount += 1;
-    } else if (note.classification === 'NOT_MISLEADING') {
-      notMisleadingCount += 1;
-    }
-  }
-
-  const uniqueTweetsCount = uniqueTweets.size;
-  const potentiallyMisleadingPct =
-    totalNotes > 0 ? (potentiallyMisleadingCount / totalNotes) * 100 : 0;
-  const notMisleadingPct =
-    totalNotes > 0 ? (notMisleadingCount / totalNotes) * 100 : 0;
-  const notesPerTweetRatio =
-    uniqueTweetsCount > 0 ? totalNotes / uniqueTweetsCount : 0;
-
-  return {
-    totalNotes,
-    potentiallyMisleadingCount,
-    notMisleadingCount,
-    uniqueTweetsCount,
-    potentiallyMisleadingPct,
-    notMisleadingPct,
-    notesPerTweetRatio,
-  };
-}
-
-export function computeClassificationBreakdown(
-  notes: CommunityNote[],
-): ClassificationBreakdownItem[] {
-  const metrics = computeOverviewMetrics(notes);
-  return [
-    {
-      classification: 'MISINFORMED_OR_POTENTIALLY_MISLEADING',
-      label: 'Potentially Misleading',
-      shortLabel: 'Misleading',
-      count: metrics.potentiallyMisleadingCount,
-      percentage: metrics.potentiallyMisleadingPct,
-    },
-    {
-      classification: 'NOT_MISLEADING',
-      label: 'Not Misleading',
-      shortLabel: 'Not Misleading',
-      count: metrics.notMisleadingCount,
-      percentage: metrics.notMisleadingPct,
-    },
-  ];
-}
-
-function getIsoWeekStart(dateStr: string): string {
-  const [year, month, day] = dateStr.split('-').map(Number);
-  const utcDate = new Date(Date.UTC(year, month - 1, day));
-  const dayOfWeek = utcDate.getUTCDay(); // 0 = Sun, 1 = Mon...
-  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-  utcDate.setUTCDate(utcDate.getUTCDate() + diffToMonday);
-  return utcDate.toISOString().slice(0, 10);
-}
-
-const MONTH_NAMES = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
-function formatPeriodLabel(periodKey: string, granularity: TimeGranularity): string {
-  if (granularity === 'month') {
-    const [year, month] = periodKey.split('-').map(Number);
-    return `${MONTH_NAMES[(month - 1) % 12]} ${year}`;
-  }
-  const [year, month, day] = periodKey.split('-').map(Number);
-  const label = `${MONTH_NAMES[(month - 1) % 12]} ${day}`;
-  return granularity === 'week' ? `Wk ${label}` : `${label}, ${year.toString().slice(2)}`;
-}
-
-export function computeTimeSeries(
-  notes: CommunityNote[],
-  granularity: TimeGranularity,
-): TimeSeriesPoint[] {
-  if (notes.length === 0) return [];
-
-  const buckets = new Map<
-    string,
-    { total: number; potentiallyMisleading: number; notMisleading: number }
-  >();
-
-  for (const note of notes) {
-    let key: string;
-    if (granularity === 'month') {
-      key = note.date.slice(0, 7);
-    } else if (granularity === 'week') {
-      key = getIsoWeekStart(note.date);
-    } else {
-      key = note.date;
-    }
-
-    let bucket = buckets.get(key);
-    if (!bucket) {
-      bucket = { total: 0, potentiallyMisleading: 0, notMisleading: 0 };
-      buckets.set(key, bucket);
-    }
-    bucket.total += 1;
-    if (note.classification === 'MISINFORMED_OR_POTENTIALLY_MISLEADING') {
-      bucket.potentiallyMisleading += 1;
-    } else if (note.classification === 'NOT_MISLEADING') {
-      bucket.notMisleading += 1;
-    }
-  }
-
-  return Array.from(buckets.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([periodKey, counts]) => ({
-      periodKey,
-      label: formatPeriodLabel(periodKey, granularity),
-      total: counts.total,
-      potentiallyMisleading: counts.potentiallyMisleading,
-      notMisleading: counts.notMisleading,
-    }));
-}
-
-export function formatClassificationLabel(
-  classification: NoteClassification,
-): string {
-  return classification === 'MISINFORMED_OR_POTENTIALLY_MISLEADING'
-    ? 'Potentially Misleading'
-    : 'Not Misleading';
 }
 
 export function formatUtcTimestamp(isoString: string): string {
@@ -348,6 +251,9 @@ export function buildNotesCsv(notes: CommunityNote[]): string {
     'createdAt',
     'date',
     'classification',
+    'creatorType',
+    'currentStatus',
+    'lang',
     'summary',
   ];
 
@@ -358,11 +264,14 @@ export function buildNotesCsv(notes: CommunityNote[]): string {
       escapeCsvCell(note.createdAt),
       escapeCsvCell(note.date),
       escapeCsvCell(note.classification),
+      escapeCsvCell(note.creatorType),
+      escapeCsvCell(note.currentStatus ?? ''),
+      escapeCsvCell(note.lang),
       escapeCsvCell(note.decodedSummary),
     ].join(','),
   );
 
-  return `\uFEFF${[headers.join(','), ...rows].join('\n')}`;
+  return `﻿${[headers.join(','), ...rows].join('\n')}`;
 }
 
 export function triggerCsvDownload(notes: CommunityNote[], filenamePrefix = 'community_notes_filtered'): void {

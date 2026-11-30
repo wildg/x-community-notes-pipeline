@@ -1,20 +1,20 @@
 import {
-  AlertTriangle,
+  Bot,
   CheckCircle2,
+  Clock,
   FileText,
-  MessageSquareQuote,
 } from 'lucide-react';
-import { OverviewMetrics } from '../../types/communityNotes';
+import { CorpusMetrics } from '../../services/corpusAggregateService';
 
 interface KpiCardsProps {
-  metrics: OverviewMetrics;
-  totalSampleCount: number;
+  metrics: CorpusMetrics;
+  totalCorpusCount: number;
   isLoading: boolean;
 }
 
 export function KpiCards({
   metrics,
-  totalSampleCount,
+  totalCorpusCount,
   isLoading,
 }: KpiCardsProps) {
   if (isLoading) {
@@ -34,9 +34,9 @@ export function KpiCards({
     );
   }
 
-  const shareOfSample =
-    totalSampleCount > 0
-      ? ((metrics.totalNotes / totalSampleCount) * 100).toFixed(1)
+  const shareOfCorpus =
+    totalCorpusCount > 0
+      ? ((metrics.totalNotes / totalCorpusCount) * 100).toFixed(1)
       : '0.0';
 
   const cards = [
@@ -44,35 +44,32 @@ export function KpiCards({
       label: 'Total Notes',
       value: metrics.totalNotes.toLocaleString(),
       subtext:
-        metrics.totalNotes === totalSampleCount
-          ? '100.0% of loaded sample'
-          : `${shareOfSample}% of ${totalSampleCount.toLocaleString()} sample notes`,
+        metrics.totalNotes === totalCorpusCount
+          ? 'Every note in the corpus'
+          : `${shareOfCorpus}% of ${totalCorpusCount.toLocaleString()} corpus notes`,
       icon: FileText,
       iconColor: 'text-navy-800',
     },
     {
-      label: 'Potentially Misleading',
-      value: metrics.potentiallyMisleadingCount.toLocaleString(),
-      subtext: `${metrics.potentiallyMisleadingPct.toFixed(1)}% of active view`,
-      icon: AlertTriangle,
-      iconColor: 'text-amber-700',
+      label: 'AI-Written Share',
+      value: `${metrics.aiPct.toFixed(1)}%`,
+      subtext: `${metrics.aiCount.toLocaleString()} AI · ${metrics.humanCount.toLocaleString()} Human`,
+      icon: Bot,
+      iconColor: 'text-teal-700',
     },
     {
-      label: 'Not Misleading',
-      value: metrics.notMisleadingCount.toLocaleString(),
-      subtext: `${metrics.notMisleadingPct.toFixed(1)}% of active view`,
+      label: 'Currently Rated Helpful',
+      value: `${metrics.helpfulPct.toFixed(1)}%`,
+      subtext: `${metrics.helpfulCount.toLocaleString()} notes in the active view`,
       icon: CheckCircle2,
       iconColor: 'text-sky-700',
     },
     {
-      label: 'Unique Tweets Receiving Notes',
-      value: metrics.uniqueTweetsCount.toLocaleString(),
-      subtext:
-        metrics.uniqueTweetsCount > 0
-          ? `${metrics.notesPerTweetRatio.toFixed(2)} notes per tweet avg`
-          : 'No tweets in active selection',
-      icon: MessageSquareQuote,
-      iconColor: 'text-navy-800',
+      label: 'Needs More Ratings',
+      value: `${metrics.needsMoreRatingsPct.toFixed(1)}%`,
+      subtext: `${metrics.needsMoreRatingsCount.toLocaleString()} notes still waiting on raters`,
+      icon: Clock,
+      iconColor: 'text-amber-700',
     },
   ];
 
