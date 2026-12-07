@@ -3,7 +3,7 @@
 Usage:
     .venv/bin/python classification/language/classify.py                          # the week
     .venv/bin/python classification/language/classify.py --review-sample R.csv    # also write a review sheet
-    .venv/bin/python classification/language/classify.py --labels R.csv           # set the threshold from it
+    .venv/bin/python classification/language/classify.py --labels R.csv           # score against reviewed labels
     .venv/bin/python classification/language/classify.py \
         --input exports/corpus_2026-11-04/notes_corpus.parquet                    # full corpus
 
@@ -14,7 +14,7 @@ Output, next to the input unless --out is given:
   note_language_manifest.json     thresholds, versions, agreement, language mix
 
 Detector answers are reused from an existing note_language.parquet when the
-detector versions match, so a rerun with --labels only redoes the combine step.
+detector versions match, so a rerun only redoes the combine step.
 """
 
 import argparse
@@ -31,14 +31,12 @@ import pyarrow.parquet as pq
 
 import detect
 from clean import clean
-from combine import FASTTEXT_ONLY_MIN, FASTTEXT_THRESHOLD, MIN_LEN, REASONS, SHORT_LEN, UND, combine
+from combine import MIN_LEN, REASONS, UND, combine
 
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_INPUT = REPO / "exports" / "week_2026-07-14_2026-07-20" / "note_text.parquet"
 DETECTORS = ("lingua", "fasttext", "langdetect")
 CONFUSABLE = {"pt", "es", "gl", "id", "ms", "hr", "sr", "bs"}
-REVIEW_TARGET_ACCURACY = 0.95
-REVIEW_MIN_NOTES = 10
 REVIEWER = "Claude Code (claude-opus-5-5), model-labeled, not human"
 
 
@@ -91,10 +89,10 @@ def run_detectors(texts: list[dict], cache: dict) -> None:
         print(f"  {name}: {(datetime.now() - started).total_seconds():.0f}s")
 
 
-def apply_combine(texts: list[dict], threshold: float) -> None:
+def apply_combine(texts: list[dict]) -> None:
     for t in texts:
         t["lang"], t["lang_confidence"], t["is_reliable"], t["reason"] = combine(
-            len(t["clean_text"]), t["lingua"], t["fasttext"], t["langdetect"], detect.LINGUA_LANGS, threshold)
+            len(t["clean_text"]), t["lingua"], t["fasttext"], t["langdetect"])
 
 
 def read_labels(path: Path) -> dict:
@@ -103,40 +101,6 @@ def read_labels(path: Path) -> dict:
     for r in rows:
         r["lang_review"] = detect.normalize(r["lang_review"])  # same codes as the output, e.g. sr -> hbs
     return {r["summary_md5"]: r for r in rows}
-
-
-def choose_threshold(texts: list[dict], labels: dict) -> tuple[float, list[dict]]:
-    """Lowest fastText cutoff where reviewed fasttext_conf labels reach the target accuracy.
-
-    For each cutoff the full combine rule runs on the reviewed texts. The grid
-    also records how many reviewed texts end up correct, wrong, or und. Returns
-    1.01 (no fasttext_conf labels at all) if no cutoff reaches the target on at
-    least REVIEW_MIN_NOTES texts.
-    """
-    reviewed = [(t, labels[t["summary_md5"]]["lang_review"]) for t in texts if t["summary_md5"] in labels]
-    grid = []
-    for step in range(20):
-        cutoff = step / 20
-        kept = kept_ok = correct = wrong = und = 0
-        for t, review in reviewed:
-            lang, _, _, reason = combine(len(t["clean_text"]), t["lingua"], t["fasttext"], t["langdetect"],
-                                         detect.LINGUA_LANGS, threshold=cutoff)
-            if reason == "fasttext_conf":
-                kept += 1
-                kept_ok += lang == review
-            if lang == review:
-                correct += 1
-            elif lang == UND:
-                und += 1
-            else:
-                wrong += 1
-        grid.append({"cutoff": cutoff, "fasttext_conf_n": kept,
-                     "fasttext_conf_accuracy": round(kept_ok / kept, 4) if kept else None,
-                     "reviewed_correct": correct, "reviewed_wrong": wrong, "reviewed_und": und})
-    for g in grid:
-        if g["fasttext_conf_n"] >= REVIEW_MIN_NOTES and g["fasttext_conf_accuracy"] >= REVIEW_TARGET_ACCURACY:
-            return g["cutoff"], grid
-    return 1.01, grid
 
 
 def evaluate(texts: list[dict], labels: dict) -> dict:
@@ -180,7 +144,7 @@ def write_review_sample(path: Path, texts: list[dict], note_ids: dict, seed: int
         for t in pool if len(pool) <= n else rng.sample(pool, n):
             picked[t["summary_md5"]] = group
 
-    disagreements = [t for t in texts if t["reason"] in ("fasttext_only", "majority", "fasttext_conf", "disagree_low_conf")]
+    disagreements = [t for t in texts if t["reason"] in ("majority", "no_majority")]
     take("disagreement", disagreements, len(disagreements) if len(disagreements) <= 400 else 300)
     take("control_agree", [t for t in texts if t["reason"] == "agree"], 100)
     take("short", [t for t in texts if t["reason"] == "too_short"], 25)
@@ -260,7 +224,7 @@ def main() -> None:
     ap.add_argument("--input", type=Path, default=DEFAULT_INPUT)
     ap.add_argument("--out", type=Path, help="output folder (default: the input's folder)")
     ap.add_argument("--review-sample", type=Path, help="write a review CSV of sampled texts")
-    ap.add_argument("--labels", type=Path, help="reviewed CSV (lang_review filled) to set the threshold")
+    ap.add_argument("--labels", type=Path, help="reviewed CSV (lang_review filled) to score the labels against")
     ap.add_argument("--fresh", action="store_true", help="ignore cached detector answers")
     ap.add_argument("--seed", type=int, default=20260714)
     args = ap.parse_args()
@@ -273,12 +237,8 @@ def main() -> None:
     texts = load_texts(con, args.input)
     run_detectors(texts, {} if args.fresh else load_cache(out_path, versions))
 
-    threshold, threshold_source, grid, labels = FASTTEXT_THRESHOLD, "combine.py default", None, None
-    if args.labels:
-        labels = read_labels(args.labels)
-        threshold, grid = choose_threshold(texts, labels)
-        threshold_source = f"model review ({args.labels.name})"
-    apply_combine(texts, threshold)
+    labels = read_labels(args.labels) if args.labels else None
+    apply_combine(texts)
 
     run_id, classified_at = str(uuid.uuid4()), datetime.now(timezone.utc).replace(microsecond=0)
     table = pa.table({
@@ -310,8 +270,8 @@ def main() -> None:
         "classified_at": classified_at.isoformat(),
         "input": str(args.input.relative_to(REPO) if args.input.is_relative_to(REPO) else args.input),
         "unique_texts": len(texts),
-        "thresholds": {"min_len": MIN_LEN, "short_len": SHORT_LEN, "fasttext_only_min": FASTTEXT_ONLY_MIN,
-                       "fasttext": threshold, "fasttext_source": threshold_source},
+        "rule": "two of three detectors must agree, otherwise und",
+        "thresholds": {"min_len": MIN_LEN},
         "detector_versions": versions,
         **summarize(con, out_path, args.input),
         "caveats": [
@@ -321,13 +281,10 @@ def main() -> None:
         ],
     }
     if labels:
-        manifest["threshold_grid"] = grid
         manifest["review"] = evaluate(texts, labels)
-        manifest["caveats"] += [
-            "Accuracy figures come from a model review, not human labels. Human review is a stretch goal.",
-            "The fastText cutoff and SHORT_LEN were tuned on this same review, so its accuracy figures are optimistic. "
-            "Review a fresh sample before trusting them on other data.",
-        ]
+        manifest["review"]["labels_file"] = args.labels.name
+        manifest["caveats"].append(
+            "Accuracy figures come from a model review, not human labels. Human review is a stretch goal.")
     if args.review_sample:
         note_ids = dict(con.execute(f"""
             SELECT summary_md5, min(note_id) FROM read_parquet('{args.input}') GROUP BY 1
@@ -335,7 +292,7 @@ def main() -> None:
         manifest["review_sample"] = {"path": args.review_sample.name,
                                      "groups": write_review_sample(args.review_sample, texts, note_ids, args.seed)}
     manifest_path.write_text(json.dumps(manifest, indent=2))
-    print(json.dumps({k: manifest[k] for k in ("unique_texts", "thresholds", "reason_counts", "und_share",
+    print(json.dumps({k: manifest[k] for k in ("unique_texts", "rule", "thresholds", "reason_counts", "und_share",
                                                 "reliable_share", "pairwise_agreement")}, indent=2))
     for k in ("review_sample", "review"):
         if k in manifest:

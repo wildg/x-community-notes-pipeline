@@ -50,7 +50,7 @@ Phase 2 (November 2026) runs on a laptop with no GCP compute. It has four delive
 | Folder | What it is | State |
 | --- | --- | --- |
 | [`local/`](local/README.md) | Rebuilds Gold-shaped exports from the raw ZIPs with DuckDB, reusing the loader's headers, tracked columns and Silver SQL | Week 2026-07-14 to 07-20 and the 2026-11-04 corpus (3.29M notes) built |
-| [`classification/language/`](classification/language/README.md) | Deliverable 1. Three language detectors vote. | Run on the week and the full corpus. Fresh review: 99.3% weighted accuracy. |
+| [`classification/language/`](classification/language/README.md) | Deliverable 1. Three language detectors vote. | Run on the week and the full corpus. Fresh review: 99.15% weighted accuracy. |
 | [`classification/topic/`](classification/topic/README.md) | Deliverable 2. Embeddings plus logistic regression over 11 topics. | Run on the week. 70.5% accuracy, misses the 0.75 macro-F1 gate. Next step undecided. |
 | [`front-end/`](front-end/README.md) | Deliverable 4 prototype. React + TypeScript + Vite, static JSON only. | 5 pages on the full corpus, the last 30 days of notes, and July-week topics. Lint and build pass. |
 

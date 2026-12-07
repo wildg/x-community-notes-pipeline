@@ -18,7 +18,7 @@ from pathlib import Path
 
 import fasttext
 from langdetect import DetectorFactory, LangDetectException, detect_langs
-from lingua import Language, LanguageDetectorBuilder
+from lingua import LanguageDetectorBuilder
 
 MODEL_URL = "https://dl.fbaipublicfiles.com/fasttext/supervised-models/lid.176.bin"
 MODEL_PATH = Path(__file__).resolve().parent / "models" / "lid.176.bin"
@@ -36,9 +36,6 @@ def normalize(code: str | None) -> str | None:
         return None
     code = code.lower()
     return ALIASES.get(code, code)
-
-
-LINGUA_LANGS = frozenset(normalize(lang.iso_code_639_1.name) for lang in Language.all())
 
 
 def ensure_model(path: Path = MODEL_PATH) -> str:
